@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2026-11-29
+
+### Added
+- `ha_config/dashboards/emmeti_mirai_tablet.yaml`: "PDC Tablet" dashboard for a wall
+  tablet (1340×800 landscape).
+  - **Ora:** animated operating state, electricity → heat flow with live COP, gauges
+    (COP, DHW, compressor capacity), coloured temperature tiles and a 24 h temperature
+    chart.
+  - **Storico:** daily kWh (electric vs thermal) with daily COP, 48 h power, 30-day
+    energy.
+  - **Comandi:** large touch controls (DHW, comfort, PV optimisation, compressor bands)
+    and the screed set-point curve drawn as in the manual (§8.3), overlaid with the
+    actual return set point and the real return temperature.
+  - Requires the HACS cards `button-card`, `apexcharts-card` and `gauge-card-pro`.
+
 ## [1.1.0] - 2026-11-29
 
 ### Added
