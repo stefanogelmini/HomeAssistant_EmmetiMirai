@@ -5,7 +5,7 @@ Self-contained summary. Full details: [AGENTS.md](../AGENTS.md) (shared rules) a
 ## Project shape
 
 - Home Assistant custom integration (`emmeti_mirai`) for an Emmeti Mirai SMI heat pump (SMART-MT controller) over **Modbus RTU-over-TCP** (RS-485 serial server, 9600 8E1, slave 1). Python 3.11+, HA 2024.1+, `pymodbus>=3.0.0`.
-- Source is flat in the repo root and is deployed as `custom_components/emmeti_mirai/`. `ha_config/` contains a YAML dashboard and a package (PV optimisation, kWh, COP) for the HA config folder.
+- Source is flat in the repo root and is deployed as `custom_components/emmeti_mirai/`. `ha_config/` contains two YAML dashboards (desktop with core cards only; tablet with button-card/apexcharts-card/gauge-card-pro) and a package (PV optimisation, kWh, COP) for the HA config folder.
 - Register map: Emmeti manual 99002534C chapter 7.2, corrected with live readings (`# errata` in `const.py`).
 
 ## Commands

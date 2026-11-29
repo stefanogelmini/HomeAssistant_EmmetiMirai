@@ -63,6 +63,7 @@ La cartella [`ha_config/`](ha_config/) contiene due file da copiare nella config
 | File | Dove copiarlo | Contenuto |
 |------|---------------|-----------|
 | `ha_config/dashboards/emmeti_mirai.yaml` | `<config>/dashboards/` | Dashboard "Pompa di calore" (solo card core): panoramica, acqua calda, riscaldamento, compressore e FV, diagnostica |
+| `ha_config/dashboards/emmeti_mirai_tablet.yaml` | `<config>/dashboards/` | Dashboard "PDC Tablet" per tablet a parete (1340×800): stato animato, flusso energia → calore con COP, gauge, grafici 24 h / 7 giorni, comandi grandi e curva del massetto. Richiede le card HACS `button-card`, `apexcharts-card`, `gauge-card-pro` |
 | `ha_config/packages/emmeti_mirai.yaml` | `<config>/packages/` | Ottimizzazione FV, contatori di energia (kWh giorno/mese) e COP giornaliero/mensile |
 
 In `configuration.yaml`:
@@ -79,6 +80,12 @@ lovelace:
       icon: mdi:heat-pump
       show_in_sidebar: true
       filename: dashboards/emmeti_mirai.yaml
+    pdc-tablet:
+      mode: yaml
+      title: PDC Tablet
+      icon: mdi:tablet-dashboard
+      show_in_sidebar: true
+      filename: dashboards/emmeti_mirai_tablet.yaml
 ```
 
 **Ottimizzazione FV** (`input_boolean.pdc_ottimizzazione_fv`): con surplus immesso in rete (`sensor.generation_to_grid`) oltre la soglia per 15 minuti, tra le 10:00 e le 16:00:

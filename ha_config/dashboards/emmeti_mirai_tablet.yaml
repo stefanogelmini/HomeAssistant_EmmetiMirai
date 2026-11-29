@@ -1,0 +1,1260 @@
+# =============================================================================
+# Dashboard "PDC Tablet" – Emmeti Mirai SMI
+# Pensata per tablet a parete Samsung Galaxy Tab A7 Lite (1340x800, orizzontale).
+# Registrazione suggerita in configuration.yaml:
+#   lovelace:
+#     dashboards:
+#       pdc-tablet:
+#         mode: yaml
+#         title: PDC Tablet
+#         icon: mdi:tablet-dashboard
+#         show_in_sidebar: true
+#         filename: dashboards/emmeti_mirai_tablet.yaml
+# Card custom richieste (HACS): button-card, apexcharts-card, gauge-card-pro.
+# =============================================================================
+title: PDC Tablet
+
+# -----------------------------------------------------------------------------
+# Template button-card riutilizzabili
+# -----------------------------------------------------------------------------
+button_card_templates:
+  pdc_base:
+    show_icon: true
+    show_name: true
+    show_state: false
+    show_label: false
+    tap_action:
+      action: more-info
+    styles:
+      card:
+        - border-radius: var(--ha-card-border-radius, 12px)
+        - padding: 14px
+        - overflow: hidden
+
+  # Tessera temperatura: icona + nome in alto, valore grande in basso.
+  # variables.col = colore (template JS sul valore)
+  pdc_temp:
+    template: pdc_base
+    variables:
+      decimals: 1
+      unit: "°C"
+      col: var(--primary-color)
+    custom_fields:
+      val: >-
+        [[[
+          const v = parseFloat(entity ? entity.state : NaN);
+          if (isNaN(v)) return '—';
+          return v.toFixed(variables.decimals) +
+            '<span style="font-size:0.45em;font-weight:400;opacity:0.7"> ' + variables.unit + '</span>';
+        ]]]
+    styles:
+      grid:
+        - grid-template-areas: '"i n" "val val"'
+        - grid-template-columns: min-content 1fr
+        - grid-template-rows: min-content 1fr
+        - column-gap: 8px
+      card:
+        - height: 124px
+        - background: >-
+            [[[ return 'color-mix(in srgb, ' + variables.col + ' 14%, var(--ha-card-background, var(--card-background-color)))'; ]]]
+      icon:
+        - width: 28px
+        - color: "[[[ return variables.col ]]]"
+      name:
+        - justify-self: start
+        - font-size: 17px
+        - opacity: "0.85"
+      custom_fields:
+        val:
+          - justify-self: start
+          - align-self: end
+          - font-size: 42px
+          - font-weight: 600
+          - line-height: 1
+          - color: var(--primary-text-color)
+
+  # Tessera valore generico compatta (riepilogo energia)
+  pdc_value:
+    template: pdc_temp
+    variables:
+      decimals: 1
+      unit: ""
+    styles:
+      card:
+        - height: 104px
+      custom_fields:
+        val:
+          - font-size: 34px
+
+# -----------------------------------------------------------------------------
+views:
+  # ===========================================================================
+  # VISTA 1 – ORA
+  # ===========================================================================
+  - title: Ora
+    path: ora
+    icon: mdi:heat-pump
+    type: sections
+    max_columns: 3
+    dense_section_placement: true
+    sections:
+      # ---------------------------------------------------------------------
+      # Colonna 1: allarme, stato, temperature
+      # ---------------------------------------------------------------------
+      - type: grid
+        cards:
+          # Banner allarme (solo se attivo)
+          - type: conditional
+            grid_options:
+              columns: full
+            conditions:
+              - condition: state
+                entity: binary_sensor.emmeti_mirai_allarme_attivo
+                state: "on"
+            card:
+              type: custom:button-card
+              template: pdc_base
+              entity: binary_sensor.emmeti_mirai_allarme_attivo
+              icon: mdi:alert-octagon
+              name: ALLARME
+              show_label: true
+              label: >-
+                [[[
+                  const l = {
+                    'binary_sensor.emmeti_mirai_allarme_sonda_temperatura_esterna': 'Sonda esterna',
+                    'binary_sensor.emmeti_mirai_allarme_sonda_acqua_entrata': 'Sonda acqua entrata',
+                    'binary_sensor.emmeti_mirai_allarme_sonda_acqua_uscita': 'Sonda acqua uscita',
+                    'binary_sensor.emmeti_mirai_allarme_termostato': 'Termostato',
+                    'binary_sensor.emmeti_mirai_allarme_errore_generico': 'Errore generico',
+                    'binary_sensor.emmeti_mirai_allarme_sonda_temperatura_ambiente': 'Sonda ambiente',
+                    'binary_sensor.emmeti_mirai_allarme_sonda_umidita_ambiente': 'Sonda umidità',
+                    'binary_sensor.emmeti_mirai_allarme_condensa_impianto_radiante': 'Condensa radiante',
+                    'binary_sensor.emmeti_mirai_allarme_surriscaldamento_impianto_radiante': 'Surriscaldamento radiante',
+                    'binary_sensor.emmeti_mirai_allarme_bassa_portata': 'Bassa portata'
+                  };
+                  const on = Object.keys(l).filter(k => states[k] && states[k].state === 'on').map(k => l[k]);
+                  return on.length ? on.join(' · ') : 'Controllare la pompa di calore';
+                ]]]
+              styles:
+                grid:
+                  - grid-template-areas: '"i n" "i l"'
+                  - grid-template-columns: min-content 1fr
+                card:
+                  - background: var(--error-color)
+                  - color: white
+                icon:
+                  - width: 48px
+                  - color: white
+                  - animation: blink 1.5s ease infinite
+                name:
+                  - justify-self: start
+                  - font-size: 24px
+                  - font-weight: 700
+                label:
+                  - justify-self: start
+                  - font-size: 17px
+                  - white-space: normal
+                  - text-align: left
+
+          # Stato funzionamento (hero)
+          - type: custom:button-card
+            grid_options:
+              columns: full
+            template: pdc_base
+            entity: sensor.emmeti_mirai_stato_funzionamento
+            variables:
+              col: >-
+                [[[
+                  const m = {riscaldamento: 'var(--orange-color)', acs: 'var(--red-color)',
+                    raffrescamento: 'var(--blue-color)', circolazione: 'var(--teal-color)',
+                    standby: 'var(--grey-color)'};
+                  return m[entity ? entity.state : ''] || 'var(--disabled-color)';
+                ]]]
+              comp: >-
+                [[[ return !!(states['binary_sensor.emmeti_mirai_compressore_in_funzione'] &&
+                    states['binary_sensor.emmeti_mirai_compressore_in_funzione'].state === 'on'); ]]]
+            icon: >-
+              [[[
+                const m = {riscaldamento: 'mdi:fire', acs: 'mdi:water-boiler',
+                  raffrescamento: 'mdi:snowflake', circolazione: 'mdi:pump', standby: 'mdi:power-sleep'};
+                return m[entity ? entity.state : ''] || 'mdi:help-circle-outline';
+              ]]]
+            name: >-
+              [[[
+                const m = {riscaldamento: 'Riscaldamento', acs: 'Acqua calda', raffrescamento: 'Raffrescamento',
+                  circolazione: 'Circolazione', standby: 'In attesa'};
+                const s = entity ? entity.state : '';
+                return m[s] || (s === 'unavailable' ? 'Non disponibile' : 'Sconosciuto');
+              ]]]
+            show_label: true
+            label: >-
+              [[[
+                const c = states['binary_sensor.emmeti_mirai_compressore_in_funzione'];
+                const st = states['sensor.emmeti_mirai_step_frequenza_richiesto'];
+                const lim = states['sensor.emmeti_mirai_set_lavoro_frequenza_massima_compressore'];
+                if (!c || c.state !== 'on') return 'Compressore fermo';
+                const s = st ? parseInt(st.state) : NaN;
+                const l = lim ? parseInt(lim.state) : NaN;
+                return 'Compressore attivo' + (isNaN(s) ? '' : ' · potenza ' + s + (isNaN(l) ? '' : '/' + l));
+              ]]]
+            custom_fields:
+              fan: >-
+                [[[ return '<ha-icon icon="mdi:fan" style="--mdc-icon-size:56px;width:56px;height:56px"></ha-icon>'; ]]]
+              chips: >-
+                [[[
+                  const items = [
+                    ['binary_sensor.emmeti_mirai_circolatore_pdc', 'mdi:pump', 'Circolatore'],
+                    ['binary_sensor.emmeti_mirai_uscita_204_valvola_3_vie_acs', 'mdi:valve', 'Valvola ACS'],
+                    ['binary_sensor.emmeti_mirai_uscita_202_consenso_eco_hot_water', 'mdi:water-boiler', 'Eco Hot Water'],
+                    ['binary_sensor.emmeti_mirai_uscita_200_riscaldatore_elettrico_acs', 'mdi:heating-coil', 'Resistenza']
+                  ];
+                  return items.map(i => {
+                    const on = states[i[0]] && states[i[0]].state === 'on';
+                    const bg = on ? 'color-mix(in srgb, ' + variables.col + ' 30%, transparent)' : 'var(--secondary-background-color)';
+                    const op = on ? '1' : '0.45';
+                    return '<span style="display:inline-flex;align-items:center;gap:6px;padding:6px 12px;margin:3px;' +
+                      'border-radius:18px;font-size:15px;background:' + bg + ';opacity:' + op + '">' +
+                      '<ha-icon icon="' + i[1] + '" style="--mdc-icon-size:20px;width:20px;height:20px"></ha-icon>' +
+                      i[2] + '</span>';
+                  }).join('');
+                ]]]
+            styles:
+              grid:
+                - grid-template-areas: '"i n fan" "i l fan" "chips chips chips"'
+                - grid-template-columns: min-content 1fr min-content
+                - grid-template-rows: min-content min-content min-content
+                - column-gap: 14px
+              card:
+                - padding: 18px
+                - background: >-
+                    [[[ return 'color-mix(in srgb, ' + variables.col + ' 22%, var(--ha-card-background, var(--card-background-color)))'; ]]]
+              img_cell:
+                - width: 84px
+                - height: 84px
+                - border-radius: 50%
+                - background: "[[[ return 'color-mix(in srgb, ' + variables.col + ' 35%, transparent)'; ]]]"
+              icon:
+                - width: 54px
+                - color: "[[[ return variables.col ]]]"
+              name:
+                - justify-self: start
+                - align-self: end
+                - font-size: 32px
+                - font-weight: 700
+              label:
+                - justify-self: start
+                - align-self: start
+                - font-size: 18px
+                - opacity: "0.85"
+              custom_fields:
+                fan:
+                  - align-self: center
+                  - color: "[[[ return variables.comp ? variables.col : 'var(--disabled-color)'; ]]]"
+                  - opacity: "[[[ return variables.comp ? '1' : '0.4'; ]]]"
+                  - animation: "[[[ return variables.comp ? 'rotating 1.6s linear infinite' : 'none'; ]]]"
+                  - display: flex
+                chips:
+                  - justify-self: start
+                  - margin-top: 12px
+                  - text-align: left
+
+          # Temperature principali
+          - type: custom:button-card
+            template: pdc_temp
+            entity: sensor.emmeti_mirai_temperatura_esterna
+            name: Esterna
+            icon: mdi:sun-thermometer-outline
+            grid_options:
+              columns: 6
+            variables:
+              col: >-
+                [[[ const v = parseFloat(entity ? entity.state : NaN);
+                    if (isNaN(v)) return 'var(--disabled-color)';
+                    return v < 0 ? 'var(--indigo-color)' : v < 8 ? 'var(--blue-color)' : v < 18 ? 'var(--teal-color)' : v < 28 ? 'var(--amber-color)' : 'var(--deep-orange-color)'; ]]]
+          - type: custom:button-card
+            template: pdc_temp
+            entity: sensor.emmeti_mirai_temperatura_ambiente_interno
+            name: Casa
+            icon: mdi:home-thermometer-outline
+            grid_options:
+              columns: 6
+            variables:
+              col: >-
+                [[[ const v = parseFloat(entity ? entity.state : NaN);
+                    if (isNaN(v)) return 'var(--disabled-color)';
+                    return v < 19 ? 'var(--blue-color)' : v <= 23 ? 'var(--green-color)' : v <= 25 ? 'var(--amber-color)' : 'var(--deep-orange-color)'; ]]]
+          - type: custom:button-card
+            template: pdc_temp
+            entity: sensor.emmeti_mirai_temperatura_acs
+            name: Acqua calda
+            icon: mdi:shower-head
+            grid_options:
+              columns: 6
+            variables:
+              col: >-
+                [[[ const v = parseFloat(entity ? entity.state : NaN);
+                    if (isNaN(v)) return 'var(--disabled-color)';
+                    return v < 40 ? 'var(--blue-color)' : v < 45 ? 'var(--amber-color)' : 'var(--red-color)'; ]]]
+          - type: custom:button-card
+            template: pdc_temp
+            entity: sensor.emmeti_mirai_umidita_ambiente
+            name: Umidità
+            icon: mdi:water-percent
+            grid_options:
+              columns: 6
+            variables:
+              decimals: 0
+              unit: "%"
+              col: >-
+                [[[ const v = parseFloat(entity ? entity.state : NaN);
+                    if (isNaN(v)) return 'var(--disabled-color)';
+                    return v < 35 ? 'var(--amber-color)' : v <= 60 ? 'var(--light-blue-color)' : 'var(--indigo-color)'; ]]]
+
+      # ---------------------------------------------------------------------
+      # Colonna 2: energia (elettricità -> calore), COP, ACS, impianto
+      # ---------------------------------------------------------------------
+      - type: grid
+        cards:
+          # Flusso: elettricità consumata -> calore prodotto
+          - type: custom:button-card
+            grid_options:
+              columns: full
+            entity: sensor.emmeti_mirai_cop
+            show_icon: false
+            show_name: false
+            show_state: false
+            tap_action:
+              action: more-info
+            variables:
+              comp: >-
+                [[[ return !!(states['binary_sensor.emmeti_mirai_compressore_in_funzione'] &&
+                    states['binary_sensor.emmeti_mirai_compressore_in_funzione'].state === 'on'); ]]]
+            custom_fields:
+              el: >-
+                [[[
+                  const s = states['sensor.emmeti_mirai_consumo_elettrico_pdc'];
+                  const v = s ? parseFloat(s.state) : NaN;
+                  const txt = isNaN(v) ? '—' : (v >= 1000 ? (v / 1000).toFixed(2) + '<small> kW</small>' : Math.round(v) + '<small> W</small>');
+                  return '<ha-icon icon="mdi:lightning-bolt" style="--mdc-icon-size:40px;width:40px;height:40px;color:var(--amber-color)"></ha-icon>' +
+                    '<div style="font-size:34px;font-weight:600;line-height:1.1">' + txt + '</div>' +
+                    '<div style="font-size:15px;opacity:.7">Elettricità</div>';
+                ]]]
+              ar: >-
+                [[[
+                  const s = states['sensor.emmeti_mirai_cop'];
+                  const v = s ? parseFloat(s.state) : NaN;
+                  const c = isNaN(v) || v <= 0 ? 'var(--disabled-color)' : v >= 4 ? 'var(--green-color)' : v >= 2.5 ? 'var(--amber-color)' : 'var(--red-color)';
+                  const anim = variables.comp ? 'animation:blink 2s ease infinite;' : 'opacity:.35;';
+                  return '<ha-icon icon="mdi:arrow-right-bold" style="--mdc-icon-size:44px;width:44px;height:44px;' + anim + 'color:' + c + '"></ha-icon>' +
+                    '<div style="font-size:15px;opacity:.7">COP</div>' +
+                    '<div style="font-size:26px;font-weight:700;color:' + c + '">' + (isNaN(v) ? '—' : 'x' + v.toFixed(1)) + '</div>';
+                ]]]
+              th: >-
+                [[[
+                  const st = states['sensor.emmeti_mirai_stato_funzionamento'];
+                  const cool = st && st.state === 'raffrescamento';
+                  const s = states[cool ? 'sensor.emmeti_mirai_potenza_termica_raffrescamento' : 'sensor.emmeti_mirai_potenza_termica_riscaldamento'];
+                  const v = s ? parseFloat(s.state) : NaN;
+                  const txt = isNaN(v) ? '—' : (v >= 1000 ? (v / 1000).toFixed(2) + '<small> kW</small>' : Math.round(v) + '<small> W</small>');
+                  const ic = cool ? 'mdi:snowflake' : 'mdi:fire';
+                  const col = cool ? 'var(--blue-color)' : 'var(--deep-orange-color)';
+                  return '<ha-icon icon="' + ic + '" style="--mdc-icon-size:40px;width:40px;height:40px;color:' + col + '"></ha-icon>' +
+                    '<div style="font-size:34px;font-weight:600;line-height:1.1">' + txt + '</div>' +
+                    '<div style="font-size:15px;opacity:.7">' + (cool ? 'Fresco' : 'Calore') + '</div>';
+                ]]]
+              extra: >-
+                [[[
+                  const e = states['sensor.emmeti_mirai_consumo_hot_water_acs'];
+                  const g = states['sensor.generation_to_grid'];
+                  const fv = states['input_boolean.pdc_ottimizzazione_fv'];
+                  const ev = e ? parseFloat(e.state) : NaN;
+                  const gv = g ? parseFloat(g.state) : NaN;
+                  const chip = (ic, col, t) => '<span style="display:inline-flex;align-items:center;gap:6px;padding:6px 12px;margin:3px;border-radius:18px;font-size:15px;background:var(--secondary-background-color)">' +
+                    '<ha-icon icon="' + ic + '" style="--mdc-icon-size:20px;width:20px;height:20px;color:' + col + '"></ha-icon>' + t + '</span>';
+                  return chip('mdi:water-boiler', 'var(--red-color)', 'Eco Hot Water ' + (isNaN(ev) ? '—' : Math.round(ev) + ' W')) +
+                    chip('mdi:solar-power-variant', 'var(--amber-color)', 'FV in rete ' + (isNaN(gv) ? '—' : Math.round(gv) + ' W')) +
+                    chip(fv && fv.state === 'on' ? 'mdi:leaf' : 'mdi:leaf-off', fv && fv.state === 'on' ? 'var(--green-color)' : 'var(--disabled-color)',
+                      'Ottimizz. FV ' + (fv && fv.state === 'on' ? 'ON' : 'OFF'));
+                ]]]
+            styles:
+              grid:
+                - grid-template-areas: '"el ar th" "extra extra extra"'
+                - grid-template-columns: 1fr min-content 1fr
+                - grid-template-rows: min-content min-content
+                - column-gap: 6px
+              card:
+                - padding: 16px
+                - border-radius: var(--ha-card-border-radius, 12px)
+              custom_fields:
+                el:
+                  - display: flex
+                  - flex-direction: column
+                  - align-items: center
+                th:
+                  - display: flex
+                  - flex-direction: column
+                  - align-items: center
+                ar:
+                  - display: flex
+                  - flex-direction: column
+                  - align-items: center
+                  - justify-content: center
+                extra:
+                  - margin-top: 12px
+                  - justify-self: center
+
+          # COP istantaneo
+          - type: custom:gauge-card-pro
+            grid_options:
+              columns: 6
+            entity: sensor.emmeti_mirai_cop
+            min: 0
+            max: 6
+            needle: true
+            round: medium
+            segments:
+              - from: 0
+                color: "#e53935"
+              - from: 2.5
+                color: "#fb8c00"
+              - from: 3.5
+                color: "#9ccc65"
+              - from: 4
+                color: "#43a047"
+            titles:
+              primary:
+                value: COP
+                font_size: 18px
+
+          # Temperatura ACS con indicatore del set di mantenimento
+          - type: custom:gauge-card-pro
+            grid_options:
+              columns: 6
+            entity: sensor.emmeti_mirai_temperatura_acs
+            min: 20
+            max: 60
+            needle: true
+            round: medium
+            segments:
+              - from: 20
+                color: "#1e88e5"
+              - from: 40
+                color: "#fb8c00"
+              - from: 45
+                color: "#e53935"
+            setpoint:
+              type: entity
+              value: number.emmeti_mirai_acs_temperatura_mantenimento
+            titles:
+              primary:
+                value: Acqua calda
+                font_size: 18px
+
+          # Impianto radiante: mandata / ritorno / delta T
+          - type: custom:button-card
+            grid_options:
+              columns: full
+            entity: sensor.emmeti_mirai_temperatura_acqua_uscita
+            show_icon: false
+            show_name: false
+            show_state: false
+            tap_action:
+              action: more-info
+            custom_fields:
+              md: >-
+                [[[
+                  const s = states['sensor.emmeti_mirai_temperatura_acqua_uscita'];
+                  const v = s ? parseFloat(s.state) : NaN;
+                  return '<div style="font-size:15px;opacity:.7"><ha-icon icon="mdi:arrow-up-bold-circle" style="--mdc-icon-size:20px;width:20px;color:var(--deep-orange-color)"></ha-icon> Mandata</div>' +
+                    '<div style="font-size:34px;font-weight:600">' + (isNaN(v) ? '—' : v.toFixed(1) + '<small>°</small>') + '</div>';
+                ]]]
+              dt: >-
+                [[[
+                  const s = states['sensor.emmeti_mirai_delta_t_acqua_uscita_entrata'];
+                  const v = s ? parseFloat(s.state) : NaN;
+                  const c = isNaN(v) ? 'var(--disabled-color)' : Math.abs(v) < 2 ? 'var(--grey-color)' : Math.abs(v) <= 7 ? 'var(--green-color)' : 'var(--amber-color)';
+                  return '<div style="font-size:15px;opacity:.7">ΔT</div>' +
+                    '<div style="font-size:26px;font-weight:700;padding:2px 14px;border-radius:16px;background:color-mix(in srgb, ' + c + ' 25%, transparent);color:' + c + '">' +
+                    (isNaN(v) ? '—' : v.toFixed(1) + '°') + '</div>';
+                ]]]
+              rt: >-
+                [[[
+                  const s = states['sensor.emmeti_mirai_temperatura_acqua_entrata'];
+                  const v = s ? parseFloat(s.state) : NaN;
+                  return '<div style="font-size:15px;opacity:.7"><ha-icon icon="mdi:arrow-down-bold-circle" style="--mdc-icon-size:20px;width:20px;color:var(--blue-color)"></ha-icon> Ritorno</div>' +
+                    '<div style="font-size:34px;font-weight:600">' + (isNaN(v) ? '—' : v.toFixed(1) + '<small>°</small>') + '</div>';
+                ]]]
+              info: >-
+                [[[
+                  const f = (id, d) => { const s = states[id]; const v = s ? parseFloat(s.state) : NaN; return isNaN(v) ? '—' : v.toFixed(d); };
+                  return 'Obiettivo acqua ' + f('sensor.emmeti_mirai_target_temperatura_acqua_modulazione', 1) + '° · ' +
+                    'Portata ' + f('sensor.emmeti_mirai_portata_acqua', 0) + ' L/h';
+                ]]]
+            styles:
+              grid:
+                - grid-template-areas: '"md dt rt" "info info info"'
+                - grid-template-columns: 1fr min-content 1fr
+                - grid-template-rows: min-content min-content
+              card:
+                - padding: 14px
+                - border-radius: var(--ha-card-border-radius, 12px)
+              custom_fields:
+                md:
+                  - text-align: center
+                rt:
+                  - text-align: center
+                dt:
+                  - display: flex
+                  - flex-direction: column
+                  - align-items: center
+                info:
+                  - margin-top: 8px
+                  - font-size: 15px
+                  - opacity: "0.75"
+
+      # ---------------------------------------------------------------------
+      # Colonna 3: compressore, oggi, grafico 24 h
+      # ---------------------------------------------------------------------
+      - type: grid
+        cards:
+          # Potenza compressore richiesta (0 = off, 2 = min, 11 = max) con limite attuale
+          - type: custom:gauge-card-pro
+            grid_options:
+              columns: full
+            entity: sensor.emmeti_mirai_step_frequenza_richiesto
+            min: 0
+            max: 11
+            needle: false
+            round: medium
+            segments:
+              - from: 0
+                color: "#9e9e9e"
+              - from: 2
+                color: "#26a69a"
+              - from: 6
+                color: "#fb8c00"
+              - from: 9
+                color: "#e53935"
+            setpoint:
+              type: entity
+              value: sensor.emmeti_mirai_set_lavoro_frequenza_massima_compressore
+            titles:
+              primary:
+                value: Compressore
+                font_size: 18px
+              secondary:
+                value: "Tacca = limite fascia"
+                font_size: 14px
+
+          # Riepilogo di oggi
+          - type: custom:button-card
+            template: pdc_value
+            entity: sensor.pdc_energia_elettrica_oggi
+            name: Elettr. oggi
+            icon: mdi:lightning-bolt
+            grid_options:
+              columns: 6
+            variables:
+              unit: kWh
+              col: var(--amber-color)
+          - type: custom:button-card
+            template: pdc_value
+            entity: sensor.pdc_energia_termica_oggi
+            name: Calore oggi
+            icon: mdi:fire
+            grid_options:
+              columns: 6
+            variables:
+              unit: kWh
+              col: var(--deep-orange-color)
+          - type: custom:button-card
+            template: pdc_value
+            entity: sensor.pdc_cop_oggi
+            name: COP oggi
+            icon: mdi:gauge
+            grid_options:
+              columns: 6
+            variables:
+              decimals: 2
+              col: >-
+                [[[ const v = parseFloat(entity ? entity.state : NaN);
+                    return isNaN(v) ? 'var(--disabled-color)' : v >= 4 ? 'var(--green-color)' : v >= 2.5 ? 'var(--amber-color)' : 'var(--red-color)'; ]]]
+          - type: custom:button-card
+            template: pdc_value
+            entity: sensor.pdc_cop_mese
+            name: COP mese
+            icon: mdi:calendar-month
+            grid_options:
+              columns: 6
+            variables:
+              decimals: 2
+              col: >-
+                [[[ const v = parseFloat(entity ? entity.state : NaN);
+                    return isNaN(v) ? 'var(--disabled-color)' : v >= 4 ? 'var(--green-color)' : v >= 2.5 ? 'var(--amber-color)' : 'var(--red-color)'; ]]]
+
+          # Temperature ultime 24 h
+          - type: custom:apexcharts-card
+            grid_options:
+              columns: full
+            graph_span: 24h
+            header:
+              show: true
+              title: Temperature 24 h
+              show_states: false
+            apex_config:
+              chart:
+                height: 260
+              legend:
+                show: true
+                fontSize: 13px
+              stroke:
+                width: 2
+            yaxis:
+              - decimals: 0
+            series:
+              - entity: sensor.emmeti_mirai_temperatura_acqua_uscita
+                name: Mandata
+                color: "#f4511e"
+                group_by:
+                  func: avg
+                  duration: 10min
+              - entity: sensor.emmeti_mirai_temperatura_acqua_entrata
+                name: Ritorno
+                color: "#1e88e5"
+                group_by:
+                  func: avg
+                  duration: 10min
+              - entity: sensor.emmeti_mirai_temperatura_ambiente_interno
+                name: Casa
+                color: "#43a047"
+                group_by:
+                  func: avg
+                  duration: 10min
+              - entity: sensor.emmeti_mirai_temperatura_esterna
+                name: Esterna
+                color: "#00acc1"
+                group_by:
+                  func: avg
+                  duration: 10min
+              - entity: sensor.emmeti_mirai_temperatura_acs
+                name: Acqua calda
+                color: "#e53935"
+                stroke_width: 1
+                group_by:
+                  func: avg
+                  duration: 10min
+
+  # ===========================================================================
+  # VISTA 2 – STORICO
+  # ===========================================================================
+  - title: Storico
+    path: storico
+    icon: mdi:chart-bar
+    type: sections
+    max_columns: 3
+    dense_section_placement: true
+    sections:
+      - type: grid
+        column_span: 2
+        cards:
+          # Energia giornaliera ultimi 7 giorni + COP giornaliero
+          - type: custom:apexcharts-card
+            grid_options:
+              columns: full
+            graph_span: 7d
+            span:
+              end: day
+            header:
+              show: true
+              title: Ultimi 7 giorni
+            apex_config:
+              chart:
+                height: 320
+              legend:
+                show: true
+                fontSize: 14px
+              dataLabels:
+                enabled: true
+                style:
+                  fontSize: 12px
+              plotOptions:
+                bar:
+                  columnWidth: 70%
+                  borderRadius: 4
+            yaxis:
+              - id: kwh
+                min: 0
+                decimals: 0
+                apex_config:
+                  title:
+                    text: kWh
+              - id: cop
+                opposite: true
+                min: 0
+                max: 6
+                decimals: 1
+                apex_config:
+                  title:
+                    text: COP
+            series:
+              - entity: sensor.pdc_energia_elettrica
+                name: Elettricità
+                type: column
+                color: "#ffb300"
+                yaxis_id: kwh
+                float_precision: 1
+                statistics:
+                  type: change
+                  period: day
+                  align: middle
+              - entity: sensor.pdc_energia_termica_riscaldamento
+                name: Calore
+                type: column
+                color: "#f4511e"
+                yaxis_id: kwh
+                float_precision: 1
+                statistics:
+                  type: change
+                  period: day
+                  align: middle
+              - entity: sensor.pdc_cop_oggi
+                name: COP
+                type: line
+                color: "#43a047"
+                stroke_width: 3
+                yaxis_id: cop
+                float_precision: 2
+                show:
+                  datalabels: true
+                data_generator: |
+                  const ids = ['sensor.pdc_energia_elettrica', 'sensor.pdc_energia_termica_riscaldamento'];
+                  let r = {};
+                  try {
+                    r = await hass.callWS({
+                      type: 'recorder/statistics_during_period',
+                      start_time: new Date(start).toISOString(),
+                      end_time: new Date(end).toISOString(),
+                      statistic_ids: ids,
+                      period: 'day',
+                      types: ['change'],
+                    });
+                  } catch (e) { return []; }
+                  const el = r[ids[0]] || [];
+                  const th = {};
+                  (r[ids[1]] || []).forEach(p => { th[p.start] = p.change; });
+                  return el
+                    .filter(p => p.change > 0.1 && th[p.start] != null)
+                    .map(p => {
+                      const t = typeof p.start === 'number' ? p.start : new Date(p.start).getTime();
+                      return [t + 12 * 3600 * 1000, Math.round(th[p.start] / p.change * 100) / 100];
+                    });
+
+          # Potenza elettrica vs termica ultime 48 h
+          - type: custom:apexcharts-card
+            grid_options:
+              columns: full
+            graph_span: 48h
+            header:
+              show: true
+              title: Potenza 48 h
+            apex_config:
+              chart:
+                height: 260
+              legend:
+                show: true
+                fontSize: 14px
+            yaxis:
+              - min: 0
+                decimals: 0
+            series:
+              - entity: sensor.emmeti_mirai_potenza_termica_riscaldamento
+                name: Calore
+                type: area
+                color: "#f4511e"
+                opacity: 0.3
+                group_by:
+                  func: avg
+                  duration: 15min
+              - entity: sensor.emmeti_mirai_consumo_elettrico_pdc
+                name: Elettricità
+                type: area
+                color: "#ffb300"
+                opacity: 0.5
+                group_by:
+                  func: avg
+                  duration: 15min
+
+      - type: grid
+        cards:
+          # Energia ultimi 30 giorni
+          - type: custom:apexcharts-card
+            grid_options:
+              columns: full
+            graph_span: 30d
+            span:
+              end: day
+            header:
+              show: true
+              title: Ultimi 30 giorni
+            apex_config:
+              chart:
+                height: 300
+              legend:
+                show: true
+                fontSize: 13px
+              plotOptions:
+                bar:
+                  columnWidth: 80%
+            yaxis:
+              - min: 0
+                decimals: 0
+            series:
+              - entity: sensor.pdc_energia_elettrica
+                name: Elettricità
+                type: column
+                color: "#ffb300"
+                float_precision: 1
+                statistics:
+                  type: change
+                  period: day
+                  align: middle
+              - entity: sensor.pdc_energia_termica_riscaldamento
+                name: Calore
+                type: column
+                color: "#f4511e"
+                float_precision: 1
+                statistics:
+                  type: change
+                  period: day
+                  align: middle
+
+          # Mese corrente
+          - type: custom:button-card
+            template: pdc_value
+            entity: sensor.pdc_energia_elettrica_mese
+            name: Elettr. mese
+            icon: mdi:lightning-bolt
+            grid_options:
+              columns: 6
+            variables:
+              decimals: 0
+              unit: kWh
+              col: var(--amber-color)
+          - type: custom:button-card
+            template: pdc_value
+            entity: sensor.pdc_energia_termica_mese
+            name: Calore mese
+            icon: mdi:fire
+            grid_options:
+              columns: 6
+            variables:
+              decimals: 0
+              unit: kWh
+              col: var(--deep-orange-color)
+          - type: custom:button-card
+            template: pdc_value
+            entity: sensor.eco_hot_water_energia_oggi
+            name: Eco Hot Water oggi
+            icon: mdi:water-boiler
+            grid_options:
+              columns: 6
+            variables:
+              unit: kWh
+              col: var(--red-color)
+          - type: custom:button-card
+            template: pdc_value
+            entity: sensor.emmeti_mirai_ore_lavoro_compressore
+            name: Ore compressore
+            icon: mdi:timer-cog-outline
+            grid_options:
+              columns: 6
+            variables:
+              decimals: 0
+              unit: h
+              col: var(--grey-color)
+
+          # Funzionamento compressore 24 h
+          - type: history-graph
+            grid_options:
+              columns: full
+            title: Ultime 24 h
+            hours_to_show: 24
+            entities:
+              - entity: sensor.emmeti_mirai_stato_funzionamento
+                name: Stato
+              - entity: binary_sensor.emmeti_mirai_compressore_in_funzione
+                name: Compressore
+
+  # ===========================================================================
+  # VISTA 3 – COMANDI
+  # ===========================================================================
+  - title: Comandi
+    path: comandi
+    icon: mdi:tune-variant
+    type: sections
+    max_columns: 3
+    dense_section_placement: true
+    sections:
+      # ---------------------------------------------------------------------
+      # Acqua calda sanitaria
+      # ---------------------------------------------------------------------
+      - type: grid
+        cards:
+          - type: heading
+            heading: Acqua calda
+            icon: mdi:water-boiler
+          - type: tile
+            entity: number.emmeti_mirai_acs_temperatura_mantenimento
+            name: Mantenimento
+            icon: mdi:thermometer-water
+            color: red
+            grid_options:
+              columns: full
+            features:
+              - type: numeric-input
+                style: buttons
+          - type: tile
+            entity: time.emmeti_mirai_acs_ora_fascia_1
+            name: Fascia 1 dalle
+            icon: mdi:clock-outline
+            color: red
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: number.emmeti_mirai_acs_temperatura_fascia_1
+            name: Fascia 1
+            icon: mdi:thermometer
+            color: red
+            grid_options:
+              columns: 6
+            features:
+              - type: numeric-input
+                style: buttons
+          - type: tile
+            entity: time.emmeti_mirai_acs_ora_fascia_2
+            name: Fascia 2 dalle
+            icon: mdi:clock-outline
+            color: red
+            grid_options:
+              columns: 6
+          - type: tile
+            entity: number.emmeti_mirai_acs_temperatura_fascia_2
+            name: Fascia 2
+            icon: mdi:thermometer
+            color: red
+            grid_options:
+              columns: 6
+            features:
+              - type: numeric-input
+                style: buttons
+
+      # ---------------------------------------------------------------------
+      # Comfort e fotovoltaico
+      # ---------------------------------------------------------------------
+      - type: grid
+        cards:
+          - type: heading
+            heading: Comfort e sole
+            icon: mdi:home-thermometer
+          - type: tile
+            entity: number.emmeti_mirai_setpoint_temperatura_comfort
+            name: Temperatura comfort
+            icon: mdi:sofa
+            color: green
+            grid_options:
+              columns: full
+            features:
+              - type: numeric-input
+                style: buttons
+          - type: tile
+            entity: input_boolean.pdc_ottimizzazione_fv
+            name: Ottimizzazione fotovoltaico
+            icon: mdi:solar-power-variant
+            color: amber
+            grid_options:
+              columns: full
+              rows: 2
+            tap_action:
+              action: toggle
+            features:
+              - type: toggle
+          - type: tile
+            entity: input_boolean.pdc_boost_acs_attivo
+            name: Boost ACS
+            icon: mdi:water-boiler-alert
+            color: red
+            grid_options:
+              columns: 6
+            tap_action:
+              action: more-info
+          - type: tile
+            entity: input_boolean.pdc_boost_massetto_attivo
+            name: Boost massetto
+            icon: mdi:floor-plan
+            color: deep-orange
+            grid_options:
+              columns: 6
+            tap_action:
+              action: more-info
+          - type: tile
+            entity: input_number.pdc_fv_soglia_surplus
+            name: Surplus minimo
+            icon: mdi:transmission-tower-export
+            color: amber
+            grid_options:
+              columns: full
+            features:
+              - type: numeric-input
+                style: buttons
+          - type: tile
+            entity: input_number.pdc_fv_acs_boost
+            name: Extra ACS
+            icon: mdi:plus-circle
+            color: red
+            grid_options:
+              columns: 6
+            features:
+              - type: numeric-input
+                style: buttons
+          - type: tile
+            entity: input_number.pdc_fv_delta_massetto
+            name: Extra massetto
+            icon: mdi:plus-circle
+            color: deep-orange
+            grid_options:
+              columns: 6
+            features:
+              - type: numeric-input
+                style: buttons
+
+      # ---------------------------------------------------------------------
+      # Fasce potenza massima compressore (0 = OFF, 2 = MIN ... 11 = MAX)
+      # ---------------------------------------------------------------------
+      - type: grid
+        cards:
+          - type: heading
+            heading: Potenza compressore
+            icon: mdi:speedometer
+          - type: tile
+            entity: number.emmeti_mirai_fascia_f1_potenza_massima_compressore
+            name: F1
+            icon: mdi:numeric-1-circle
+            color: teal
+            grid_options:
+              columns: full
+            features:
+              - type: numeric-input
+                style: buttons
+          - type: tile
+            entity: time.emmeti_mirai_fascia_f2_ora_inizio
+            name: F2 dalle
+            icon: mdi:clock-outline
+            color: teal
+            grid_options:
+              columns: 5
+              rows: 2
+          - type: tile
+            entity: number.emmeti_mirai_fascia_f2_potenza_massima_compressore
+            name: F2
+            icon: mdi:numeric-2-circle
+            color: teal
+            grid_options:
+              columns: 7
+            features:
+              - type: numeric-input
+                style: buttons
+          - type: tile
+            entity: time.emmeti_mirai_fascia_f3_ora_inizio
+            name: F3 dalle
+            icon: mdi:clock-outline
+            color: orange
+            grid_options:
+              columns: 5
+              rows: 2
+          - type: tile
+            entity: number.emmeti_mirai_fascia_f3_potenza_massima_compressore
+            name: F3
+            icon: mdi:numeric-3-circle
+            color: orange
+            grid_options:
+              columns: 7
+            features:
+              - type: numeric-input
+                style: buttons
+          - type: tile
+            entity: time.emmeti_mirai_fascia_f4_ora_inizio
+            name: F4 dalle
+            icon: mdi:clock-outline
+            color: indigo
+            grid_options:
+              columns: 5
+              rows: 2
+          - type: tile
+            entity: number.emmeti_mirai_fascia_f4_potenza_massima_compressore
+            name: F4
+            icon: mdi:numeric-4-circle
+            color: indigo
+            grid_options:
+              columns: 7
+            features:
+              - type: numeric-input
+                style: buttons
+
+      # ---------------------------------------------------------------------
+      # Curva massetto (riscaldamento P1..P4)
+      # ---------------------------------------------------------------------
+      - type: grid
+        cards:
+          - type: heading
+            heading: Curva massetto
+            icon: mdi:chart-bell-curve-cumulative
+          - type: custom:apexcharts-card
+            grid_options:
+              columns: full
+            graph_span: 24h
+            span:
+              start: day
+            now:
+              show: true
+              label: Ora
+            header:
+              show: false
+            apex_config:
+              chart:
+                height: 280
+              legend:
+                show: true
+                fontSize: 14px
+            yaxis:
+              - decimals: 0
+            series:
+              - entity: number.emmeti_mirai_heat_p1_temperatura
+                name: Curva impostata
+                type: line
+                curve: straight
+                color: "#f4511e"
+                stroke_width: 4
+                show:
+                  in_header: false
+                  datalabels: true
+                data_generator: |
+                  const day = moment().startOf('day');
+                  const num = (id) => { const s = hass.states[id]; return s ? parseFloat(s.state) : NaN; };
+                  const tim = (id) => {
+                    const s = hass.states[id];
+                    if (!s) return null;
+                    const p = String(s.state).split(':');
+                    if (p.length < 2 || isNaN(parseInt(p[0])) || isNaN(parseInt(p[1]))) return null;
+                    return day.clone().add(parseInt(p[0]), 'hours').add(parseInt(p[1]), 'minutes').valueOf();
+                  };
+                  // Manuale 8.3: P1 tenuto da mezzanotte fino all'ora di P2, gradino a P2,
+                  // rampa P2 -> P3, decremento P3 -> P4 -> P1 (arrivo a mezzanotte).
+                  const p1 = num('number.emmeti_mirai_heat_p1_temperatura');
+                  const t2 = tim('time.emmeti_mirai_heat_p2_ora');
+                  const pts = [
+                    [day.valueOf(), p1],
+                    [t2 == null ? null : t2 - 1, p1],
+                    [t2, num('number.emmeti_mirai_heat_p2_temperatura')],
+                    [tim('time.emmeti_mirai_heat_p3_ora'), num('number.emmeti_mirai_heat_p3_temperatura')],
+                    [tim('time.emmeti_mirai_heat_p4_ora'), num('number.emmeti_mirai_heat_p4_temperatura')],
+                    [day.clone().add(1, 'day').valueOf(), p1],
+                  ];
+                  return pts.filter(p => p[0] != null && !isNaN(p[1])).sort((a, b) => a[0] - b[0]);
+              - entity: sensor.emmeti_mirai_set_lavoro_temperatura_ritorno_massetto
+                name: Set ritorno attuale
+                type: line
+                color: "#8e24aa"
+                stroke_width: 2
+                group_by:
+                  func: avg
+                  duration: 10min
+              - entity: sensor.emmeti_mirai_temperatura_acqua_entrata
+                name: Ritorno reale
+                type: line
+                color: "#1e88e5"
+                stroke_width: 2
+                group_by:
+                  func: avg
+                  duration: 10min
+          - type: custom:button-card
+            template: pdc_base
+            name: "P1 alle 00:00"
+            icon: mdi:weather-night
+            grid_options:
+              columns: 5
+              rows: 2
+            tap_action:
+              action: none
+            styles:
+              grid:
+                - grid-template-areas: '"i" "n"'
+              icon:
+                - width: 28px
+                - opacity: "0.7"
+              name:
+                - font-size: 16px
+                - opacity: "0.8"
+          - type: tile
+            entity: number.emmeti_mirai_heat_p1_temperatura
+            name: P1
+            icon: mdi:numeric-1-box
+            color: deep-orange
+            grid_options:
+              columns: 7
+            features:
+              - type: numeric-input
+                style: buttons
+          - type: tile
+            entity: time.emmeti_mirai_heat_p2_ora
+            name: P2 alle
+            icon: mdi:clock-outline
+            color: deep-orange
+            grid_options:
+              columns: 5
+              rows: 2
+          - type: tile
+            entity: number.emmeti_mirai_heat_p2_temperatura
+            name: P2
+            icon: mdi:numeric-2-box
+            color: deep-orange
+            grid_options:
+              columns: 7
+            features:
+              - type: numeric-input
+                style: buttons
+          - type: tile
+            entity: time.emmeti_mirai_heat_p3_ora
+            name: P3 alle
+            icon: mdi:clock-outline
+            color: deep-orange
+            grid_options:
+              columns: 5
+              rows: 2
+          - type: tile
+            entity: number.emmeti_mirai_heat_p3_temperatura
+            name: P3
+            icon: mdi:numeric-3-box
+            color: deep-orange
+            grid_options:
+              columns: 7
+            features:
+              - type: numeric-input
+                style: buttons
+          - type: tile
+            entity: time.emmeti_mirai_heat_p4_ora
+            name: P4 alle
+            icon: mdi:clock-outline
+            color: deep-orange
+            grid_options:
+              columns: 5
+              rows: 2
+          - type: tile
+            entity: number.emmeti_mirai_heat_p4_temperatura
+            name: P4
+            icon: mdi:numeric-4-box
+            color: deep-orange
+            grid_options:
+              columns: 7
+            features:
+              - type: numeric-input
+                style: buttons

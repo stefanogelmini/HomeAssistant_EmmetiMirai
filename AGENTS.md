@@ -6,7 +6,7 @@ Shared rules for AI coding agents (Claude Code, Codex, GitHub Copilot) working i
 
 - Home Assistant custom integration (`domain: emmeti_mirai`) for an Emmeti **Mirai SMI** heat pump (EH0615DC-F … EH1615DC-F, SMART-MT controller) over **Modbus RTU-over-TCP**: an RS-485 ↔ TCP serial server on the FEBOS-HP bus (9600 8E1, slave 1). pymodbus ≥ 3.0, Python 3.11+, Home Assistant 2024.1+.
 - The integration source lives **flat in the repository root**; in a Home Assistant install it is deployed as `<config>/custom_components/emmeti_mirai/`.
-- `ha_config/` holds files for the HA config folder, not part of the integration: `dashboards/emmeti_mirai.yaml` (YAML dashboard) and `packages/emmeti_mirai.yaml` (PV optimisation automations, kWh meters, COP).
+- `ha_config/` holds files for the HA config folder, not part of the integration: `dashboards/emmeti_mirai.yaml` (YAML dashboard, core cards only), `dashboards/emmeti_mirai_tablet.yaml` (wall-tablet dashboard, 1340×800, needs the HACS cards `button-card`, `apexcharts-card`, `gauge-card-pro`) and `packages/emmeti_mirai.yaml` (PV optimisation automations, kWh meters, COP).
 - The register map comes from the Emmeti manual **99002534C**, chapter 7.2 "Lista parametri" (`Manuali/`, not committed). Where its "Address" column is wrong, the live device decides (`# errata` in `const.py`).
 - Metadata: `manifest.json` (HA), `hacs.json` (HACS), `pyproject.toml` + `setup.py` (packaging).
 
