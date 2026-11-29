@@ -5,6 +5,41 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - 2026-11-29
+
+### Added
+- Register map rebuilt from the Emmeti manual 99002534C (chapter 7.2) and verified
+  against a live EH1015DC-F: 134 entities (was 65).
+- `time` platform for the h:min parameters (stored as minutes after midnight):
+  comfort/attenuation, P2–P4 screed curve points, compressor bands F2–F4, DHW slots,
+  anti-legionella.
+- Compressor capacity bands F1–F4, climatic curve (C553–C558), DHW modulation target
+  (C706), power-limit reference (C600), dehumidifier, secondary generator, anti-freeze
+  and other *Service* parameters (config category, disabled by default).
+- Derived entities: operating state, compressor running, any alarm active, ΔT.
+- Separate fast/slow polling: live values every scan interval, parameters every
+  `slow_interval` (new option, default 600 s) and right after each write.
+- Write safety: manual ranges, dynamic bounds between parameters (`min_key`/`max_key`),
+  write skipped when the value does not change, read-back after every write.
+- `ha_config/`: "Pompa di calore" dashboard and a package with photovoltaic
+  surplus optimisation (DHW and screed boost), kWh meters and daily/monthly COP.
+- Snapshot replay checks in `test_integration.py`.
+
+### Changed
+- I/O states and alarms are now `binary_sensor` entities (previously `sensor`).
+- Corrected ranges: heating P1–P4 14–40 °C (was 20–60), cooling P1–P4 10–30 °C
+  (was 7–25), DHW set points 10–55 °C (was 40–70).
+- C601 power limit is shown as a raw read-only value until its scale is verified.
+- Stale entities of removed or moved registers are removed from the entity registry.
+
+### Fixed
+- Encoding truncated instead of rounding (e.g. 20.3 °C was written as 20.2 °C).
+- Polling and writes could overlap on the same pymodbus client (now serialised).
+
+### Removed
+- `offset_acqua_uscita` / `offset_acqua_entrata` (addresses 8996/8997 are not offsets)
+  and `ingresso_100` (duplicate of the DHW temperature).
+
 ## [1.0.0] - 2026-03-31
 
 ### Added

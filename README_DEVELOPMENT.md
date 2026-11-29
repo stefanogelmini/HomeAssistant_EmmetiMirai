@@ -34,10 +34,11 @@ git log --oneline --all --decorate
 
 1. Aggiorna `manifest.json` → `version`
 2. Aggiorna `setup.py` → `version`
-3. Aggiorna `CHANGELOG.md`
-4. Commit: `git commit -m "Bump version to v1.x.x"`
-5. Tag: `git tag -a vX.X.X -m "Release version X.X.X"`
-6. Push: `git push origin master --set-upstream && git push origin vX.X.X`
+3. Aggiorna `pyproject.toml` → `version`
+4. Aggiorna `CHANGELOG.md`
+5. Commit: `git commit -m "Bump version to v1.x.x"`
+6. Tag: `git tag -a vX.X.X -m "Release version X.X.X"`
+7. Push: `git push origin main && git push origin vX.X.X`
 
 ## Struttura del progetto
 
@@ -47,15 +48,20 @@ H:\Emmeti_Mirai/
 ├── manifest.json                    # Versione HA
 ├── const.py                         # Registri Modbus
 ├── config_flow.py                   # UI configurazione
-├── coordinator.py                   # Coordinator HA
-├── modbus_client.py                 # Client Modbus RTU/TCP
+├── coordinator.py                   # Coordinator HA (polling fast/slow, scritture)
+├── derived.py                       # Valori calcolati (stato, compressore, allarme, ΔT)
+├── modbus_client.py                 # Client Modbus RTU-over-TCP
 ├── sensor.py
 ├── binary_sensor.py
 ├── number.py
 ├── select.py
 ├── switch.py
+├── time.py                          # Piattaforma time (orari h:min)
 ├── entity_base.py
 ├── test_integration.py
+├── ha_config/
+│   ├── dashboards/emmeti_mirai.yaml # Dashboard "Pompa di calore"
+│   └── packages/emmeti_mirai.yaml   # Ottimizzazione FV, kWh, COP
 ├── icons/
 │   └── emmeti_mirai/
 │       └── heat_pump.svg            # Icona personalizzata
@@ -97,8 +103,18 @@ git log --oneline -n 10 # Lista ultimi 10 commit
 
 ## Testing
 
+`test_integration.py` è uno script di smoke test (non una suite pytest). Importa i moduli come
+`emmeti_mirai.*`, quindi va lanciato dalla cartella **padre** di una cartella chiamata `emmeti_mirai`
+(es. `custom_components/`), in un ambiente con `homeassistant` e `pymodbus` installati.
+**Non lanciare mai Python dalla radice del repo**: `time.py` e `select.py` (piattaforme HA)
+nasconderebbero i moduli standard omonimi.
+
+Oltre ai controlli sulla mappa registri, il test riesegue la decodifica su uno snapshot di
+registri letto da una EH1015DC-F reale e verifica valori, stati derivati e regole di scrittura.
+
 ```bash
-python -m pytest test_integration.py -v
+python -m emmeti_mirai.test_integration                                  # controlli offline
+python -m emmeti_mirai.test_integration --host 192.168.1.100 --port 502 --slave 1   # + lettura reale
 ```
 
 ## Code Style

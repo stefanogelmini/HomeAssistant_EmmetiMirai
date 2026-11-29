@@ -1,11 +1,11 @@
 """Config flow for Emmeti Mirai integration."""
+
 from __future__ import annotations
 
 import logging
 from typing import Any
 
 import voluptuous as vol
-
 from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlow
 from homeassistant.const import CONF_HOST, CONF_PORT
 from homeassistant.core import callback
@@ -13,10 +13,12 @@ from homeassistant.core import callback
 from .const import (
     CONF_SCAN_INTERVAL,
     CONF_SLAVE_ID,
+    CONF_SLOW_INTERVAL,
     DEFAULT_NAME,
     DEFAULT_PORT,
     DEFAULT_SCAN_INTERVAL,
     DEFAULT_SLAVE_ID,
+    DEFAULT_SLOW_INTERVAL,
     DOMAIN,
 )
 
@@ -28,9 +30,7 @@ class EmmetiMiraiConfigFlow(ConfigFlow, domain=DOMAIN):
 
     VERSION = 1
 
-    async def async_step_user(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Handle the initial step."""
         errors: dict[str, str] = {}
 
@@ -44,6 +44,7 @@ class EmmetiMiraiConfigFlow(ConfigFlow, domain=DOMAIN):
 
             # Test connessione Modbus
             from .modbus_client import EmmetiModbusClient
+
             client = EmmetiModbusClient(host=host, port=port, slave_id=slave_id)
             try:
                 connected = await self.hass.async_add_executor_job(client.test_connection)
@@ -92,9 +93,7 @@ class EmmetiMiraiConfigFlow(ConfigFlow, domain=DOMAIN):
 class EmmetiMiraiOptionsFlow(OptionsFlow):
     """Handle Emmeti Mirai options."""
 
-    async def async_step_init(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Manage the options."""
         if user_input is not None:
             return self.async_create_entry(title="", data=user_input)
@@ -107,6 +106,10 @@ class EmmetiMiraiOptionsFlow(OptionsFlow):
                     CONF_SCAN_INTERVAL,
                     default=int(current.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)),
                 ): vol.All(vol.Coerce(int), vol.Range(min=5, max=3600)),
+                vol.Required(
+                    CONF_SLOW_INTERVAL,
+                    default=int(current.get(CONF_SLOW_INTERVAL, DEFAULT_SLOW_INTERVAL)),
+                ): vol.All(vol.Coerce(int), vol.Range(min=60, max=3600)),
                 vol.Required(
                     CONF_SLAVE_ID,
                     default=int(current.get(CONF_SLAVE_ID, DEFAULT_SLAVE_ID)),

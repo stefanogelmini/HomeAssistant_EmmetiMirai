@@ -1,35 +1,39 @@
-"""Modbus RTU over TCP client wrapper for Emmeti Mirai heat pump."""
+"""Modbus RTU-over-TCP client wrapper for the Emmeti Mirai heat pump.
+
+The SMART-MT controller sits behind an RS-485 <-> TCP serial server, so the
+client uses pymodbus' RTU framer on a TCP socket.
+
+Registers are split into two polling sets (see ``poll`` in const.py):
+fast = live measurements, slow = configuration parameters. Each set is read in
+merged contiguous blocks to keep the slow 9600-baud bus busy as little as
+possible.
+"""
+
 from __future__ import annotations
 
 import logging
 import socket
 import struct
+import threading
 from typing import Any
 
 from pymodbus.framer import FramerType
 
-from .const import MODBUS_REGISTERS
+from .const import MODBUS_REGISTERS, POLL_FAST, POLL_SLOW, REGISTERS_BY_KEY
 
 _LOGGER = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
 # Block read configuration
-# Registers are grouped into contiguous address ranges to minimise Modbus
-# round-trips.  Each tuple is (start_address, count) covering all registers
-# within that span.  Gaps between real registers are read but discarded.
-# Changing MAX_BLOCK_GAP controls how far apart two registers can be and
-# still be merged into one block read (tune if the device rejects sparse reads).
+# Gaps between real registers are read but discarded (unused SMART-MT
+# addresses answer with filler values, not with exceptions).
 # ---------------------------------------------------------------------------
-MAX_BLOCK_GAP = 20   # max address gap to still merge into one block
-MAX_BLOCK_SIZE = 125  # pymodbus / Modbus spec safe limit per request
+MAX_BLOCK_GAP = 20  # max address gap to still merge into one block
+MAX_BLOCK_SIZE = 125  # Modbus spec limit per request
 
 
 def _build_blocks(registers: list[dict]) -> list[tuple[int, int]]:
-    """Return a list of (start_address, count) blocks for holding registers.
-
-    Only holding-register type is handled here; other types fall back to
-    individual reads in read_all().
-    """
+    """Return (start_address, count) blocks covering the given holding registers."""
     holding = sorted(
         (r for r in registers if r["register_type"] == "holding"),
         key=lambda r: r["register"],
@@ -39,41 +43,62 @@ def _build_blocks(registers: list[dict]) -> list[tuple[int, int]]:
 
     blocks: list[tuple[int, int]] = []
     start = holding[0]["register"]
-    end = holding[0]["register"]
+    end = start + _word_count(holding[0]["data_type"]) - 1
 
     for reg in holding[1:]:
         addr = reg["register"]
-        if addr - end <= MAX_BLOCK_GAP and (addr - start + 1) <= MAX_BLOCK_SIZE:
-            end = addr
+        last = addr + _word_count(reg["data_type"]) - 1
+        if addr - end <= MAX_BLOCK_GAP and (last - start + 1) <= MAX_BLOCK_SIZE:
+            end = max(end, last)
         else:
             blocks.append((start, end - start + 1))
-            start = addr
-            end = addr
+            start, end = addr, last
     blocks.append((start, end - start + 1))
     return blocks
 
 
-# Pre-computed block layout (static – registers don't change at runtime)
-_HOLDING_BLOCKS: list[tuple[int, int]] = _build_blocks(MODBUS_REGISTERS)
+def _word_count(data_type: str) -> int:
+    return 2 if data_type in ("int32", "uint32", "float32") else 1
 
-# Pre-index registers by address for O(1) lookup when mapping block results
-_REG_BY_ADDRESS: dict[int, dict] = {r["register"]: r for r in MODBUS_REGISTERS}
+
+def _regs_for_poll(poll: str) -> list[dict]:
+    return [
+        r
+        for r in MODBUS_REGISTERS
+        if r["register_type"] != "derived" and r.get("poll", POLL_FAST) == poll
+    ]
+
+
+# Pre-computed block layouts (static – registers don't change at runtime)
+_BLOCKS: dict[str, list[tuple[int, int]]] = {
+    POLL_FAST: _build_blocks(_regs_for_poll(POLL_FAST)),
+    POLL_SLOW: _build_blocks(_regs_for_poll(POLL_SLOW)),
+}
+
+# Registers indexed by address for mapping block results
+_REG_BY_ADDRESS: dict[int, dict] = {
+    r["register"]: r for r in MODBUS_REGISTERS if r["register_type"] == "holding"
+}
 
 
 # ---------------------------------------------------------------------------
 # Value encoding / decoding helpers
 # ---------------------------------------------------------------------------
 
-def _decode_value(raw_words: list[int], data_type: str, scale: float, offset: float) -> Any:
+
+def _decode_value(
+    raw_words: list[int], data_type: str, scale: float, offset: float, word_order: str = "big"
+) -> Any:
     if data_type == "bool":
         return bool(raw_words[0])
     if data_type == "int16":
-        v = struct.unpack(">h", struct.pack(">H", raw_words[0]))[0]
+        v = struct.unpack(">h", struct.pack(">H", raw_words[0] & 0xFFFF))[0]
         return round(v * scale + offset, 4)
     if data_type == "uint16":
-        return round(raw_words[0] * scale + offset, 4)
+        return round((raw_words[0] & 0xFFFF) * scale + offset, 4)
     if data_type in ("int32", "uint32", "float32"):
-        combined = (raw_words[0] << 16) | raw_words[1]
+        hi, lo = (raw_words[1], raw_words[0]) if word_order == "little" else raw_words[:2]
+        combined = ((hi & 0xFFFF) << 16) | (lo & 0xFFFF)
         if data_type == "int32":
             v = struct.unpack(">i", struct.pack(">I", combined))[0]
         elif data_type == "uint32":
@@ -84,25 +109,88 @@ def _decode_value(raw_words: list[int], data_type: str, scale: float, offset: fl
     return raw_words[0]
 
 
-def _encode_value(value: Any, data_type: str, scale: float) -> list[int]:
+def _encode_value(
+    value: Any, data_type: str, scale: float, offset: float = 0, word_order: str = "big"
+) -> list[int]:
     if data_type == "bool":
         return [1 if value else 0]
-    raw = value / scale if scale else value
-    if data_type == "int16":
-        return [struct.unpack(">H", struct.pack(">h", int(raw)))[0]]
-    if data_type == "uint16":
-        return [int(raw) & 0xFFFF]
-    if data_type == "int32":
-        return list(struct.unpack(">HH", struct.pack(">i", int(raw))))
-    if data_type == "uint32":
-        return list(struct.unpack(">HH", struct.pack(">I", int(raw) & 0xFFFFFFFF)))
+    raw = (value - offset) / scale if scale else value - offset
     if data_type == "float32":
-        return list(struct.unpack(">HH", struct.pack(">f", float(raw))))
-    return [int(raw) & 0xFFFF]
+        words = list(struct.unpack(">HH", struct.pack(">f", float(raw))))
+    else:
+        raw = int(round(raw))  # round, never truncate (20.3 / 0.1 = 202.999…)
+        if data_type == "int16":
+            return [struct.unpack(">H", struct.pack(">h", raw))[0]]
+        if data_type == "uint16":
+            return [raw & 0xFFFF]
+        if data_type == "int32":
+            words = list(struct.unpack(">HH", struct.pack(">i", raw)))
+        elif data_type == "uint32":
+            words = list(struct.unpack(">HH", struct.pack(">I", raw & 0xFFFFFFFF)))
+        else:
+            return [raw & 0xFFFF]
+    return words[::-1] if word_order == "little" else words
 
 
-def _word_count(data_type: str) -> int:
-    return 2 if data_type in ("int32", "uint32", "float32") else 1
+def _decode_register(reg: dict, raw_words: list[int]) -> Any:
+    return _decode_value(
+        raw_words, reg["data_type"], reg["scale"], reg["offset"], reg.get("word_order", "big")
+    )
+
+
+def decode_blocks(blocks: dict[int, list[int]]) -> dict[str, Any]:
+    """Map raw block reads {start_address: words} to {key: value}."""
+    data: dict[str, Any] = {}
+    for start_addr, words in blocks.items():
+        for offset in range(len(words)):
+            reg = _REG_BY_ADDRESS.get(start_addr + offset)
+            if reg is None:
+                continue  # gap filler word
+            needed = _word_count(reg["data_type"])
+            if offset + needed > len(words):
+                _LOGGER.warning("Register %s extends beyond block boundary", reg["key"])
+                continue
+            try:
+                data[reg["key"]] = _decode_register(reg, words[offset : offset + needed])
+            except Exception as exc:  # noqa: BLE001
+                _LOGGER.error("Decode error for %s: %s", reg["key"], exc)
+    return data
+
+
+def resolve_bounds(reg: dict, data: dict[str, Any]) -> tuple[float | None, float | None]:
+    """Return the effective (min, max) of a register, applying min_key/max_key."""
+    low = reg.get("min_value")
+    high = reg.get("max_value")
+    for ref_field, is_min in (("min_key", True), ("max_key", False)):
+        ref = reg.get(ref_field)
+        ref_value = data.get(ref) if ref else None
+        if ref_value is None:
+            continue
+        if is_min:
+            low = ref_value if low is None else max(low, ref_value)
+        else:
+            high = ref_value if high is None else min(high, ref_value)
+    return low, high
+
+
+def validate_write(key: str, value: Any, data: dict[str, Any]) -> Any:
+    """Return the value to write, or raise ValueError if it is not allowed."""
+    reg = REGISTERS_BY_KEY.get(key)
+    if reg is None or not reg.get("writable"):
+        raise ValueError(f"{key} is not a writable register")
+    if reg["entity_type"] in ("switch",) or reg["data_type"] == "bool":
+        return 1 if value else 0
+    if reg["entity_type"] == "select":
+        if int(value) not in reg.get("options", {}):
+            raise ValueError(f"{value} is not a valid option for {key}")
+        return int(value)
+    value = float(value)
+    low, high = resolve_bounds(reg, data)
+    if low is not None and value < low - 1e-9:
+        raise ValueError(f"{key}={value} below minimum {low}")
+    if high is not None and value > high + 1e-9:
+        raise ValueError(f"{key}={value} above maximum {high}")
+    return value
 
 
 def _tcp_reachable(host: str, port: int, timeout: float = 5.0) -> bool:
@@ -131,18 +219,25 @@ def _call_modbus(fn, address: int, count: int, slave_id: int):
 # Main client
 # ---------------------------------------------------------------------------
 
+
 class EmmetiModbusClient:
-    """RTU-over-TCP Modbus client for the Emmeti Mirai heat pump."""
+    """RTU-over-TCP Modbus client for the Emmeti Mirai heat pump.
+
+    All methods are blocking: call them from Home Assistant's executor.
+    A lock serialises polling and writes on the single pymodbus client.
+    """
 
     def __init__(self, host: str, port: int, slave_id: int) -> None:
         self._host = host
         self._port = port
         self._slave_id = slave_id
         self._client = None
+        self._lock = threading.Lock()
 
     def _get_client(self):
         if self._client is None:
             from pymodbus.client import ModbusTcpClient
+
             self._client = ModbusTcpClient(
                 self._host,
                 port=self._port,
@@ -160,6 +255,10 @@ class EmmetiModbusClient:
         return _tcp_reachable(self._host, self._port)
 
     def close(self) -> None:
+        with self._lock:
+            self._close_unlocked()
+
+    def _close_unlocked(self) -> None:
         if self._client:
             try:
                 self._client.close()
@@ -167,140 +266,126 @@ class EmmetiModbusClient:
                 pass
             self._client = None
 
-    # ------------------------------------------------------------------
-    # Block-read path (holding registers)
-    # ------------------------------------------------------------------
+    def _read_block(self, start: int, count: int) -> list[int] | None:
+        fn = self._get_client().read_holding_registers
+        try:
+            result = _call_modbus(fn, start, count, self._slave_id)
+        except Exception as exc:  # noqa: BLE001
+            _LOGGER.warning("Block read error at addr=%s count=%s: %s", start, count, exc)
+            return None
+        if result is None or result.isError():
+            _LOGGER.warning(
+                "Block read returned error at addr=%s count=%s: %s", start, count, result
+            )
+            return None
+        return list(result.registers)
 
-    def _read_blocks(self) -> dict[str, Any]:
-        """Read all holding registers in bulk blocks and decode each register."""
-        data: dict[str, Any] = {}
-        c = self._get_client()
-        fn = c.read_holding_registers
-
-        for start_addr, count in _HOLDING_BLOCKS:
-            try:
-                result = _call_modbus(fn, start_addr, count, self._slave_id)
-            except Exception as exc:
-                _LOGGER.error(
-                    "Block read error at addr=%s count=%s: %s", start_addr, count, exc
-                )
-                continue
-
-            if result is None or result.isError():
-                _LOGGER.warning(
-                    "Block read returned error at addr=%s count=%s: %s",
-                    start_addr, count, result,
-                )
-                continue
-
-            regs_raw: list[int] = result.registers
-
-            # Map each known register that falls within this block
-            for offset in range(count):
-                addr = start_addr + offset
-                reg = _REG_BY_ADDRESS.get(addr)
-                if reg is None:
-                    continue  # gap filler word – skip
-
-                words_needed = _word_count(reg["data_type"])
-                if offset + words_needed > count:
-                    _LOGGER.warning(
-                        "Register %s at addr=%s extends beyond block boundary",
-                        reg["key"], addr,
-                    )
-                    continue
-
-                raw_words = regs_raw[offset: offset + words_needed]
-                try:
-                    data[reg["key"]] = _decode_value(
-                        raw_words, reg["data_type"], reg["scale"], reg["offset"]
-                    )
-                except Exception as exc:
-                    _LOGGER.error(
-                        "Decode error for %s addr=%s: %s", reg["key"], addr, exc
-                    )
-
-        return data
-
-    # ------------------------------------------------------------------
-    # Individual read fallback (non-holding register types)
-    # ------------------------------------------------------------------
-
-    def _read_individual(self) -> dict[str, Any]:
-        """Read registers that are not holding type (coil, discrete, input)."""
-        non_holding = [r for r in MODBUS_REGISTERS if r["register_type"] != "holding"]
-        if not non_holding:
+    def _read_individual(self, poll: str) -> dict[str, Any]:
+        """Read non-holding registers (coil, discrete, input) of a polling set."""
+        regs = [r for r in _regs_for_poll(poll) if r["register_type"] != "holding"]
+        if not regs:
             return {}
-
-        data: dict[str, Any] = {}
         c = self._get_client()
         fn_map = {
             "input": c.read_input_registers,
             "coil": c.read_coils,
             "discrete_input": c.read_discrete_inputs,
         }
-
-        for reg in non_holding:
-            key = reg["key"]
-            address = reg["register"]
-            reg_type = reg["register_type"]
-            count = _word_count(reg["data_type"])
+        data: dict[str, Any] = {}
+        for reg in regs:
             try:
-                result = _call_modbus(fn_map[reg_type], address, count, self._slave_id)
+                result = _call_modbus(
+                    fn_map[reg["register_type"]],
+                    reg["register"],
+                    _word_count(reg["data_type"]),
+                    self._slave_id,
+                )
                 if result is None or result.isError():
-                    _LOGGER.warning(
-                        "Read error for %s addr=%s: %s", key, address, result
-                    )
+                    _LOGGER.warning("Read error for %s: %s", reg["key"], result)
                     continue
-                raw_words = (
-                    result.registers
-                    if hasattr(result, "registers")
-                    else [int(result.bits[0])]
-                )
-                data[key] = _decode_value(
-                    raw_words, reg["data_type"], reg["scale"], reg["offset"]
-                )
-            except Exception as exc:
-                _LOGGER.error("Read error for %s addr=%s: %s", key, address, exc)
-
+                raw = result.registers if hasattr(result, "registers") else [int(result.bits[0])]
+                data[reg["key"]] = _decode_register(reg, raw)
+            except Exception as exc:  # noqa: BLE001
+                _LOGGER.error("Read error for %s: %s", reg["key"], exc)
         return data
 
     # ------------------------------------------------------------------
     # Public API
     # ------------------------------------------------------------------
 
-    def read_all(self) -> dict[str, Any]:
-        """Read all registers and return a key→value mapping."""
-        if not self._ensure_connected():
-            raise ConnectionError(f"Cannot connect to {self._host}:{self._port}")
-
-        data = self._read_blocks()
-        data.update(self._read_individual())
-
-        _LOGGER.debug("read_all: %d values read", len(data))
+    def read(self, poll: str) -> dict[str, Any]:
+        """Read one polling set ("fast" or "slow") and return key -> value."""
+        with self._lock:
+            if not self._ensure_connected():
+                raise ConnectionError(f"Cannot connect to {self._host}:{self._port}")
+            blocks = _BLOCKS[poll]
+            raw: dict[int, list[int]] = {}
+            for start, count in blocks:
+                words = self._read_block(start, count)
+                if words is not None:
+                    raw[start] = words
+            if blocks and not raw:
+                # Nothing answered: drop the socket so the next poll reconnects.
+                self._close_unlocked()
+                raise ConnectionError(f"No answer from {self._host}:{self._port} ({poll})")
+            data = decode_blocks(raw)
+            data.update(self._read_individual(poll))
+        _LOGGER.debug("read(%s): %d values", poll, len(data))
         return data
 
-    def write_register(self, key: str, value: Any) -> bool:
-        """Write a value to a writable register."""
-        reg = next((r for r in MODBUS_REGISTERS if r["key"] == key), None)
-        if reg is None or not reg.get("writable"):
-            return False
-        if not self._ensure_connected():
-            return False
+    def read_all(self) -> dict[str, Any]:
+        """Read both polling sets (used by the standalone smoke test)."""
+        data = self.read(POLL_FAST)
+        data.update(self.read(POLL_SLOW))
+        return data
 
-        words = _encode_value(value, reg["data_type"], reg["scale"])
+    def read_key(self, key: str) -> Any:
+        """Read a single register back."""
+        reg = REGISTERS_BY_KEY[key]
+        with self._lock:
+            if not self._ensure_connected():
+                return None
+            words = self._read_block(reg["register"], _word_count(reg["data_type"]))
+        return None if words is None else _decode_register(reg, words)
+
+    def write_register(self, key: str, value: Any, current: dict[str, Any] | None = None) -> Any:
+        """Validate, write and read back one register.
+
+        Returns the value read back from the device (or the current value when
+        the write was skipped because nothing changes). Raises ValueError for
+        invalid values and ConnectionError/IOError when the write fails.
+        """
+        current = current or {}
+        value = validate_write(key, value, current)
+        reg = REGISTERS_BY_KEY[key]
+
+        old = current.get(key)
+        if old is not None and abs(float(old) - float(value)) < 1e-6:
+            # Same value: skip the write (spares the controller's EEPROM).
+            _LOGGER.debug("Write of %s skipped: value unchanged (%s)", key, value)
+            return old
+
+        words = _encode_value(
+            value, reg["data_type"], reg["scale"], reg["offset"], reg.get("word_order", "big")
+        )
         address = reg["register"]
-        try:
+        with self._lock:
+            if not self._ensure_connected():
+                raise ConnectionError(f"Cannot connect to {self._host}:{self._port}")
             c = self._get_client()
             fn = c.write_register if len(words) == 1 else c.write_registers
             val = words[0] if len(words) == 1 else words
+            result = None
             for kw in [{"slave": self._slave_id}, {"device_id": self._slave_id}, {}]:
                 try:
                     result = fn(address, val, **kw)
                     break
                 except TypeError:
                     continue
-            return not result.isError()
-        except Exception as exc:
-            _LOGGER.error("Write error for %s addr=%s: %s", key, address, exc)
-            return False
+            if result is None or result.isError():
+                raise OSError(f"Write of {key}={value} at {address} failed: {result}")
+        readback = self.read_key(key)
+        if readback is not None and abs(float(readback) - float(value)) > reg["scale"] / 2:
+            _LOGGER.warning("Read-back of %s is %s after writing %s", key, readback, value)
+        _LOGGER.info("Wrote %s = %s (read back %s)", key, value, readback)
+        return readback

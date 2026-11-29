@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "emmeti-mirai-ha"
-version = "1.0.0"
+version = "1.1.0"
 description = "Emmeti Mirai Home Assistant Integration - Modbus TCP support"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -22,9 +22,9 @@ classifiers = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/stefanogelmini/Emmeti_Mirai"
-"Bug Tracker" = "https://github.com/stefanogelmini/Emmeti_Mirai/issues"
-Documentation = "https://github.com/stefanogelmini/Emmeti_Mirai#readme"
+Homepage = "https://github.com/stefanogelmini/HomeAssistant_EmmetiMirai"
+"Bug Tracker" = "https://github.com/stefanogelmini/HomeAssistant_EmmetiMirai/issues"
+Documentation = "https://github.com/stefanogelmini/HomeAssistant_EmmetiMirai#readme"
 
 [tool.black]
 line-length = 100

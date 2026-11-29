@@ -1,0 +1,483 @@
+# =============================================================================
+# Dashboard "Pompa di calore" – Emmeti Mirai SMI
+# Registrata in configuration.yaml:
+#   lovelace:
+#     dashboards:
+#       pompa-di-calore:
+#         mode: yaml
+#         title: Pompa di calore
+#         icon: mdi:heat-pump
+#         show_in_sidebar: true
+#         filename: dashboards/emmeti_mirai.yaml
+# Solo card core di Home Assistant (nessuna dipendenza HACS).
+# =============================================================================
+title: Pompa di calore
+views:
+  # ───────────────────────────────────────────────────────────────────────────
+  - title: Panoramica
+    path: panoramica
+    icon: mdi:heat-pump
+    type: sections
+    max_columns: 3
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Adesso
+            icon: mdi:heat-pump-outline
+          - type: conditional
+            conditions:
+              - condition: state
+                entity: binary_sensor.emmeti_mirai_allarme_attivo
+                state: "on"
+            card:
+              type: tile
+              entity: binary_sensor.emmeti_mirai_allarme_attivo
+              name: ALLARME – vedi Diagnostica
+              color: red
+              grid_options:
+                columns: full
+          - type: tile
+            entity: sensor.emmeti_mirai_stato_funzionamento
+            name: Stato
+            grid_options:
+              columns: full
+          - type: tile
+            entity: sensor.emmeti_mirai_temperatura_esterna
+            name: Esterna
+          - type: tile
+            entity: sensor.emmeti_mirai_temperatura_ambiente_interno
+            name: Ambiente
+          - type: tile
+            entity: sensor.emmeti_mirai_temperatura_acs
+            name: Acqua calda
+            color: red
+          - type: tile
+            entity: sensor.emmeti_mirai_umidita_ambiente
+            name: Umidità
+          - type: tile
+            entity: sensor.emmeti_mirai_temperatura_acqua_uscita
+            name: Mandata
+          - type: tile
+            entity: sensor.emmeti_mirai_temperatura_acqua_entrata
+            name: Ritorno
+          - type: tile
+            entity: sensor.emmeti_mirai_consumo_elettrico_pdc
+            name: Consumo elettrico
+            color: amber
+          - type: tile
+            entity: sensor.emmeti_mirai_potenza_termica_riscaldamento
+            name: Potenza termica
+            color: deep-orange
+          - type: tile
+            entity: sensor.emmeti_mirai_cop
+            name: COP istantaneo
+            color: green
+          - type: tile
+            entity: sensor.pdc_cop_oggi
+            name: COP oggi
+            color: green
+          - type: tile
+            entity: binary_sensor.emmeti_mirai_compressore_in_funzione
+            name: Compressore
+          - type: tile
+            entity: sensor.emmeti_mirai_set_lavoro_frequenza_massima_compressore
+            name: Potenza max ora (0–11)
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: Ultime 24 ore
+            icon: mdi:chart-line
+          - type: history-graph
+            title: Temperature
+            hours_to_show: 24
+            entities:
+              - entity: sensor.emmeti_mirai_temperatura_esterna
+                name: Esterna
+              - entity: sensor.emmeti_mirai_temperatura_ambiente_interno
+                name: Ambiente
+              - entity: sensor.emmeti_mirai_temperatura_acqua_uscita
+                name: Mandata
+              - entity: sensor.emmeti_mirai_temperatura_acqua_entrata
+                name: Ritorno
+              - entity: sensor.emmeti_mirai_temperatura_acs
+                name: ACS
+          - type: history-graph
+            title: Potenze
+            hours_to_show: 24
+            entities:
+              - entity: sensor.emmeti_mirai_consumo_elettrico_pdc
+                name: Elettrica PdC
+              - entity: sensor.emmeti_mirai_potenza_termica_riscaldamento
+                name: Termica
+              - entity: sensor.emmeti_mirai_consumo_hot_water_acs
+                name: Eco Hot Water
+              - entity: sensor.generation_to_grid
+                name: FV immesso in rete
+          - type: history-graph
+            title: Funzionamento
+            hours_to_show: 24
+            entities:
+              - entity: sensor.emmeti_mirai_stato_funzionamento
+                name: Stato
+              - entity: binary_sensor.emmeti_mirai_compressore_in_funzione
+                name: Compressore
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: Energia
+            icon: mdi:lightning-bolt
+          - type: tile
+            entity: sensor.pdc_energia_elettrica_oggi
+            name: Elettrica oggi
+            color: amber
+          - type: tile
+            entity: sensor.pdc_energia_termica_oggi
+            name: Termica oggi
+            color: deep-orange
+          - type: tile
+            entity: sensor.pdc_cop_mese
+            name: COP mese
+            color: green
+          - type: tile
+            entity: sensor.eco_hot_water_energia_oggi
+            name: Eco Hot Water oggi
+          - type: statistics-graph
+            title: Energia giornaliera (14 giorni)
+            chart_type: bar
+            period: day
+            days_to_show: 14
+            stat_types:
+              - change
+            entities:
+              - entity: sensor.pdc_energia_elettrica
+                name: Elettrica PdC
+              - entity: sensor.pdc_energia_termica_riscaldamento
+                name: Termica
+              - entity: sensor.eco_hot_water_energia_elettrica
+                name: Eco Hot Water
+
+  # ───────────────────────────────────────────────────────────────────────────
+  - title: Acqua calda
+    path: acqua-calda
+    icon: mdi:water-boiler
+    type: sections
+    max_columns: 3
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Accumulo
+            icon: mdi:water-thermometer
+          - type: gauge
+            entity: sensor.emmeti_mirai_temperatura_acs
+            name: Temperatura ACS
+            min: 10
+            max: 60
+            needle: true
+            severity:
+              red: 10
+              yellow: 35
+              green: 45
+            grid_options:
+              columns: full
+          - type: tile
+            entity: binary_sensor.emmeti_mirai_uscita_202_consenso_eco_hot_water
+            name: Eco Hot Water
+          - type: tile
+            entity: binary_sensor.emmeti_mirai_uscita_200_riscaldatore_elettrico_acs
+            name: Resistenza
+          - type: tile
+            entity: sensor.emmeti_mirai_consumo_hot_water_acs
+            name: Consumo Eco Hot Water
+          - type: tile
+            entity: input_boolean.pdc_boost_acs_attivo
+            name: Boost FV
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: Programmazione
+            icon: mdi:calendar-clock
+          - type: entities
+            state_color: true
+            entities:
+              - type: section
+                label: Fascia 1
+              - entity: time.emmeti_mirai_acs_ora_fascia_1
+                name: Pronta per le ore
+              - entity: number.emmeti_mirai_acs_temperatura_fascia_1
+                name: Temperatura
+              - type: section
+                label: Fascia 2
+              - entity: time.emmeti_mirai_acs_ora_fascia_2
+                name: Pronta per le ore
+              - entity: number.emmeti_mirai_acs_temperatura_fascia_2
+                name: Temperatura
+              - type: section
+                label: Sempre
+              - entity: number.emmeti_mirai_acs_temperatura_mantenimento
+                name: Mantenimento (10 = ACS disattivata)
+              - entity: number.emmeti_mirai_acs_target_acqua_modulazione
+                name: Target acqua (più basso = COP migliore)
+
+  # ───────────────────────────────────────────────────────────────────────────
+  - title: Riscaldamento
+    path: riscaldamento
+    icon: mdi:heating-coil
+    type: sections
+    max_columns: 3
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Ambiente
+            icon: mdi:home-thermometer
+          - type: tile
+            entity: sensor.emmeti_mirai_temperatura_ambiente_interno
+            name: Ambiente
+          - type: tile
+            entity: sensor.emmeti_mirai_set_lavoro_temperatura_ambiente_crono_th
+            name: Set di lavoro
+          - type: entities
+            entities:
+              - entity: number.emmeti_mirai_setpoint_temperatura_comfort
+                name: Comfort
+              - entity: time.emmeti_mirai_comfort_ora_inizio
+                name: Comfort dalle
+              - entity: time.emmeti_mirai_attenuazione_ora_inizio
+                name: Attenuazione dalle
+              - entity: number.emmeti_mirai_attenuazione_riduzione_temperatura
+                name: Riduzione in attenuazione
+              - entity: number.emmeti_mirai_differenziale_setpoint_powerboost
+                name: Differenziale Power Boost
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: Curva acqua massetto
+            icon: mdi:chart-bell-curve
+          - type: tile
+            entity: sensor.emmeti_mirai_target_temperatura_acqua_modulazione
+            name: Target acqua
+          - type: tile
+            entity: sensor.emmeti_mirai_temperatura_acqua_attuale_modulazione
+            name: Acqua attuale
+          - type: tile
+            entity: sensor.emmeti_mirai_correzione_temperatura_acqua_massetto
+            name: Correzione climatica
+          - type: tile
+            entity: input_boolean.pdc_boost_massetto_attivo
+            name: Boost FV
+          - type: entities
+            title: Riscaldamento
+            entities:
+              - entity: number.emmeti_mirai_heat_p1_temperatura
+                name: P1 notte (00:00)
+              - entity: time.emmeti_mirai_heat_p2_ora
+                name: P2 ora
+              - entity: number.emmeti_mirai_heat_p2_temperatura
+                name: P2 temperatura
+              - entity: time.emmeti_mirai_heat_p3_ora
+                name: P3 ora
+              - entity: number.emmeti_mirai_heat_p3_temperatura
+                name: P3 temperatura
+              - entity: time.emmeti_mirai_heat_p4_ora
+                name: P4 ora
+              - entity: number.emmeti_mirai_heat_p4_temperatura
+                name: P4 temperatura
+          - type: entities
+            title: Raffrescamento
+            entities:
+              - entity: number.emmeti_mirai_cool_p1_temperatura
+                name: P1 notte (00:00)
+              - entity: time.emmeti_mirai_cool_p2_ora
+                name: P2 ora
+              - entity: number.emmeti_mirai_cool_p2_temperatura
+                name: P2 temperatura
+              - entity: time.emmeti_mirai_cool_p3_ora
+                name: P3 ora
+              - entity: number.emmeti_mirai_cool_p3_temperatura
+                name: P3 temperatura
+              - entity: time.emmeti_mirai_cool_p4_ora
+                name: P4 ora
+              - entity: number.emmeti_mirai_cool_p4_temperatura
+                name: P4 temperatura
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: Curva climatica
+            icon: mdi:sun-thermometer
+          - type: entities
+            title: Riscaldamento
+            entities:
+              - entity: number.emmeti_mirai_curva_climatica_risc_t_esterna_nessuna_riduzione
+                name: Nessuna riduzione sotto
+              - entity: number.emmeti_mirai_curva_climatica_risc_t_esterna_riduzione_massima
+                name: Riduzione massima sopra
+              - entity: number.emmeti_mirai_curva_climatica_risc_riduzione_massima
+                name: Riduzione massima
+          - type: entities
+            title: Raffrescamento
+            entities:
+              - entity: number.emmeti_mirai_curva_climatica_raffr_t_esterna_nessuna_riduzione
+                name: Nessuna riduzione sopra
+              - entity: number.emmeti_mirai_curva_climatica_raffr_t_esterna_riduzione_massima
+                name: Riduzione massima sotto
+              - entity: number.emmeti_mirai_curva_climatica_raffr_riduzione_massima
+                name: Riduzione massima
+
+  # ───────────────────────────────────────────────────────────────────────────
+  - title: Compressore e FV
+    path: compressore-fv
+    icon: mdi:solar-power-variant
+    type: sections
+    max_columns: 3
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Ottimizzazione fotovoltaico
+            icon: mdi:solar-power-variant
+          - type: tile
+            entity: input_boolean.pdc_ottimizzazione_fv
+            name: Ottimizzazione FV
+            grid_options:
+              columns: full
+          - type: tile
+            entity: sensor.generation_to_grid
+            name: Surplus immesso in rete
+          - type: tile
+            entity: input_boolean.pdc_boost_acs_attivo
+            name: Boost ACS
+          - type: tile
+            entity: input_boolean.pdc_boost_massetto_attivo
+            name: Boost massetto
+          - type: entities
+            entities:
+              - entity: input_number.pdc_fv_soglia_surplus
+                name: Avvia con surplus oltre
+              - entity: input_number.pdc_fv_acs_boost
+                name: Set ACS durante il boost
+              - entity: input_number.pdc_fv_delta_massetto
+                name: Aumento P3 massetto
+              - entity: input_number.pdc_acs_mantenimento_normale
+                name: ACS normale (ripristino)
+              - entity: input_number.pdc_massetto_p3_normale
+                name: P3 normale (ripristino)
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: Fasce potenza compressore
+            icon: mdi:speedometer
+          - type: markdown
+            content: >
+              Potenza massima del compressore per fascia oraria:
+              **0** = spento, **2** = minimo … **11** = massimo.
+              La fascia F1 parte a mezzanotte.
+          - type: entities
+            entities:
+              - entity: number.emmeti_mirai_fascia_f1_potenza_massima_compressore
+                name: F1 (dalle 00:00)
+              - entity: time.emmeti_mirai_fascia_f2_ora_inizio
+                name: F2 dalle
+              - entity: number.emmeti_mirai_fascia_f2_potenza_massima_compressore
+                name: F2 potenza
+              - entity: time.emmeti_mirai_fascia_f3_ora_inizio
+                name: F3 dalle
+              - entity: number.emmeti_mirai_fascia_f3_potenza_massima_compressore
+                name: F3 potenza
+              - entity: time.emmeti_mirai_fascia_f4_ora_inizio
+                name: F4 dalle
+              - entity: number.emmeti_mirai_fascia_f4_potenza_massima_compressore
+                name: F4 potenza
+          - type: entities
+            title: Limitazione potenza
+            entities:
+              - entity: select.emmeti_mirai_limitazione_potenza_riferimento
+                name: Riferimento
+              - entity: sensor.emmeti_mirai_c601_potenza_max_limitazione_grezzo
+                name: C601 potenza max (valore grezzo)
+
+  # ───────────────────────────────────────────────────────────────────────────
+  - title: Diagnostica
+    path: diagnostica
+    icon: mdi:stethoscope
+    type: sections
+    max_columns: 3
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Allarmi
+            icon: mdi:alert-circle-outline
+          - type: entities
+            state_color: true
+            entities:
+              - binary_sensor.emmeti_mirai_allarme_attivo
+              - binary_sensor.emmeti_mirai_allarme_sonda_temperatura_esterna
+              - binary_sensor.emmeti_mirai_allarme_sonda_acqua_entrata
+              - binary_sensor.emmeti_mirai_allarme_sonda_acqua_uscita
+              - binary_sensor.emmeti_mirai_allarme_termostato
+              - binary_sensor.emmeti_mirai_allarme_errore_generico
+              - binary_sensor.emmeti_mirai_allarme_sonda_temperatura_ambiente
+              - binary_sensor.emmeti_mirai_allarme_sonda_umidita_ambiente
+              - binary_sensor.emmeti_mirai_allarme_condensa_impianto_radiante
+              - binary_sensor.emmeti_mirai_allarme_surriscaldamento_impianto_radiante
+              - binary_sensor.emmeti_mirai_allarme_bassa_portata
+          - type: entities
+            title: Ultimo allarme
+            entities:
+              - sensor.emmeti_mirai_codice_allarme_storico
+              - sensor.emmeti_mirai_data_allarme_storico_gg_mm
+              - sensor.emmeti_mirai_ora_allarme_storico_hh_mm
+              - sensor.emmeti_mirai_allarme_storico_temperatura_esterna
+              - sensor.emmeti_mirai_allarme_storico_temperatura_acqua_uscita
+              - sensor.emmeti_mirai_allarme_storico_temperatura_acqua_entrata
+              - sensor.emmeti_mirai_allarme_storico_frequenza_richiesta
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: Ingressi e uscite
+            icon: mdi:electric-switch
+          - type: entities
+            state_color: true
+            entities:
+              - binary_sensor.emmeti_mirai_circolatore_pdc
+              - sensor.emmeti_mirai_step_frequenza_richiesto
+              - sensor.emmeti_mirai_portata_acqua
+              - sensor.emmeti_mirai_delta_t_acqua_uscita_entrata
+              - binary_sensor.emmeti_mirai_crono_th_abilitato
+              - binary_sensor.emmeti_mirai_ingresso_101_termostato_ambiente_2
+              - binary_sensor.emmeti_mirai_ingresso_105_consenso_setpoint_2
+              - binary_sensor.emmeti_mirai_uscita_200_riscaldatore_elettrico_acs
+              - binary_sensor.emmeti_mirai_uscita_201_consenso_crono_th
+              - binary_sensor.emmeti_mirai_uscita_202_consenso_eco_hot_water
+              - binary_sensor.emmeti_mirai_uscita_203_generatore_secondario
+              - binary_sensor.emmeti_mirai_uscita_204_valvola_3_vie_acs
+              - binary_sensor.emmeti_mirai_uscita_205_deumidificatore
+
+      - type: grid
+        cards:
+          - type: heading
+            heading: Impianto
+            icon: mdi:cog-outline
+          - type: entities
+            entities:
+              - sensor.emmeti_mirai_ore_lavoro_compressore
+              - sensor.emmeti_mirai_dewpoint_ambiente_interno
+              - sensor.emmeti_mirai_temperatura_minima_acqua_fredda_impianto
+              - sensor.emmeti_mirai_set_lavoro_temperatura_ritorno_massetto
+              - entity: number.emmeti_mirai_set_dewpoint_ambiente
+                name: Set dewpoint (°C se < 30, % se > 30)
+          - type: markdown
+            content: >
+              I parametri protetti da password *Service* (antigelo, generatore
+              secondario, deumidificatore, antilegionella…) sono in
+              **Impostazioni → Dispositivi → Emmeti Mirai → Configurazione**:
+              sono disabilitati di default, attivali solo se ti servono.

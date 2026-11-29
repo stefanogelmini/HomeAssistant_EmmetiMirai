@@ -6,13 +6,13 @@ with open("README.md", "r", encoding="utf-8") as fh:
 
 setup(
     name="emmeti-mirai-ha",
-    version="1.0.0",
+    version="1.1.0",
     author="Stefano Gelmini",
     author_email="stefanogelmini@gmail.com",
     description="Emmeti Mirai Home Assistant Integration - Modbus TCP support",
     long_description="Custom integration per interfacciare la pompa di calore Emmeti Mirai tramite Modbus TCP con Home Assistant.",
     long_description_content_type="text/markdown",
-    url="https://github.com/stefanogelmini/Emmeti_Mirai",
+    url="https://github.com/stefanogelmini/HomeAssistant_EmmetiMirai",
     packages=find_packages(),
     classifiers=[
         "Programming Language :: Python :: 3",

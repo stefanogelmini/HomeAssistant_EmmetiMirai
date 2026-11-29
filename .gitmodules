@@ -1,0 +1,3 @@
+[submodule "HomeAssistant_EmmetiMirai.wiki"]
+	path = HomeAssistant_EmmetiMirai.wiki
+	url = https://github.com/stefanogelmini/HomeAssistant_EmmetiMirai.wiki.git

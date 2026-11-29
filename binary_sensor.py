@@ -1,4 +1,5 @@
 """Binary sensor platform for Emmeti Mirai."""
+
 from __future__ import annotations
 
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass, BinarySensorEntity
@@ -16,9 +17,7 @@ async def async_setup_entry(
 ) -> None:
     coordinator: EmmetiMiraiCoordinator = hass.data[DOMAIN][entry.entry_id]
     registers = REGISTERS_BY_ENTITY_TYPE.get("binary_sensor", [])
-    async_add_entities(
-        EmmetiMiraiBinarySensor(coordinator, entry, reg) for reg in registers
-    )
+    async_add_entities(EmmetiMiraiBinarySensor(coordinator, entry, reg) for reg in registers)
 
 
 class EmmetiMiraiBinarySensor(EmmetiMiraiEntity, BinarySensorEntity):
@@ -33,7 +32,5 @@ class EmmetiMiraiBinarySensor(EmmetiMiraiEntity, BinarySensorEntity):
 
     @property
     def is_on(self) -> bool | None:
-        if not self.coordinator.data:
-            return None
-        val = self.coordinator.data.get(self._key)
+        val = self.raw_value
         return bool(val) if val is not None else None

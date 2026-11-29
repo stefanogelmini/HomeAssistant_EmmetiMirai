@@ -26,7 +26,21 @@
         "title": "Emmeti Mirai – Options",
         "data": {
           "slave_id": "Slave ID (unit address)",
-          "scan_interval": "Poll interval (seconds)"
+          "scan_interval": "Poll interval (seconds)",
+          "slow_interval": "Parameter read interval (seconds)"
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "stato_funzionamento": {
+        "state": {
+          "standby": "Standby",
+          "circolazione": "Circulation only",
+          "riscaldamento": "Heating",
+          "raffrescamento": "Cooling",
+          "acs": "Domestic hot water"
         }
       }
     }

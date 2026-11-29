@@ -1,0 +1,317 @@
+# =============================================================================
+# Emmeti Mirai – ottimizzazione fotovoltaico ed energia
+# Copiare in <config>/packages/ (configuration.yaml:
+#   homeassistant:
+#     packages: !include_dir_named packages)
+#
+# Logica "inseguimento solare" gestita da Home Assistant (la funzione ECO
+# interna della SMART-MT richiede un contatore di rete che qui non c'è):
+#  - con surplus FV immesso in rete ≥ soglia per 15 min (10:00–16:00)
+#      * ACS: il set di mantenimento (C704) sale al valore "boost"
+#        → l'Eco Hot Water scalda l'accumulo con energia gratuita
+#      * Massetto (solo con T esterna < 15 °C): P3 riscaldamento (C509)
+#        sale di "delta" → il massetto accumula calore nelle ore di sole
+#  - con surplus < soglia/2 per 20 min, alle 17:00 o disattivando
+#    l'ottimizzazione, i valori tornano a quelli salvati prima del boost.
+# Ogni parametro viene scritto al massimo ~2 volte al giorno; l'integrazione
+# salta comunque le scritture con valore invariato (EEPROM SMART-MT).
+# =============================================================================
+
+input_boolean:
+  pdc_ottimizzazione_fv:
+    name: PdC - Ottimizzazione fotovoltaico
+    icon: mdi:solar-power-variant
+  pdc_boost_acs_attivo:
+    name: PdC - Boost ACS attivo
+    icon: mdi:water-boiler
+  pdc_boost_massetto_attivo:
+    name: PdC - Boost massetto attivo
+    icon: mdi:heating-coil
+
+input_number:
+  pdc_fv_soglia_surplus:
+    name: PdC - Soglia surplus FV
+    min: 500
+    max: 6000
+    step: 100
+    unit_of_measurement: W
+    icon: mdi:transmission-tower-export
+    mode: box
+  pdc_fv_acs_boost:
+    name: PdC - Set ACS durante il boost
+    min: 45
+    max: 55
+    step: 0.5
+    unit_of_measurement: "°C"
+    icon: mdi:water-thermometer
+    mode: box
+  pdc_fv_delta_massetto:
+    name: PdC - Aumento P3 massetto durante il boost
+    min: 0.5
+    max: 4
+    step: 0.5
+    unit_of_measurement: "°C"
+    icon: mdi:thermometer-plus
+    mode: box
+  # Valori salvati prima del boost (ripristinati alla fine)
+  pdc_acs_mantenimento_normale:
+    name: PdC - ACS mantenimento (valore normale)
+    min: 10
+    max: 55
+    step: 0.5
+    unit_of_measurement: "°C"
+    mode: box
+  pdc_massetto_p3_normale:
+    name: PdC - Heat P3 (valore normale)
+    min: 14
+    max: 40
+    step: 0.5
+    unit_of_measurement: "°C"
+    mode: box
+
+automation:
+  - id: pdc_fv_boost_acs_on
+    alias: PdC FV - Avvia boost ACS
+    description: Alza il set di mantenimento ACS quando c'è surplus fotovoltaico.
+    mode: single
+    triggers:
+      - trigger: numeric_state
+        entity_id: sensor.generation_to_grid
+        above: input_number.pdc_fv_soglia_surplus
+        for: "00:15:00"
+      # surplus già presente prima delle 10:00
+      - trigger: time
+        at: "10:15:00"
+    conditions:
+      - condition: state
+        entity_id: input_boolean.pdc_ottimizzazione_fv
+        state: "on"
+      - condition: numeric_state
+        entity_id: sensor.generation_to_grid
+        above: input_number.pdc_fv_soglia_surplus
+      - condition: state
+        entity_id: input_boolean.pdc_boost_acs_attivo
+        state: "off"
+      - condition: time
+        after: "10:00:00"
+        before: "16:00:00"
+      - condition: template
+        value_template: >
+          {{ states('number.emmeti_mirai_acs_temperatura_mantenimento') | float(99)
+             < states('input_number.pdc_fv_acs_boost') | float(0) }}
+    actions:
+      - action: input_number.set_value
+        target:
+          entity_id: input_number.pdc_acs_mantenimento_normale
+        data:
+          value: "{{ states('number.emmeti_mirai_acs_temperatura_mantenimento') | float }}"
+      - action: number.set_value
+        target:
+          entity_id: number.emmeti_mirai_acs_temperatura_mantenimento
+        data:
+          value: "{{ states('input_number.pdc_fv_acs_boost') | float }}"
+      - action: input_boolean.turn_on
+        target:
+          entity_id: input_boolean.pdc_boost_acs_attivo
+
+  - id: pdc_fv_boost_acs_off
+    alias: PdC FV - Termina boost ACS
+    description: Ripristina il set di mantenimento ACS salvato prima del boost.
+    mode: single
+    triggers:
+      - trigger: template
+        value_template: >
+          {{ states('sensor.generation_to_grid') | float(0)
+             < states('input_number.pdc_fv_soglia_surplus') | float(0) / 2 }}
+        for: "00:20:00"
+      - trigger: time
+        at: "17:00:00"
+      - trigger: state
+        entity_id: input_boolean.pdc_ottimizzazione_fv
+        to: "off"
+      - trigger: homeassistant
+        event: start
+    conditions:
+      - condition: state
+        entity_id: input_boolean.pdc_boost_acs_attivo
+        state: "on"
+      - condition: template
+        value_template: >
+          {{ trigger.platform != 'homeassistant'
+             or now().hour >= 17 or now().hour < 10 }}
+    actions:
+      - action: number.set_value
+        target:
+          entity_id: number.emmeti_mirai_acs_temperatura_mantenimento
+        data:
+          value: "{{ states('input_number.pdc_acs_mantenimento_normale') | float }}"
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.pdc_boost_acs_attivo
+
+  - id: pdc_fv_boost_massetto_on
+    alias: PdC FV - Avvia boost massetto
+    description: >
+      In riscaldamento alza P3 della curva massetto quando c'è surplus
+      fotovoltaico, per accumulare calore nel massetto.
+    mode: single
+    triggers:
+      - trigger: numeric_state
+        entity_id: sensor.generation_to_grid
+        above: input_number.pdc_fv_soglia_surplus
+        for: "00:15:00"
+      # surplus già presente prima delle 10:00
+      - trigger: time
+        at: "10:15:00"
+    conditions:
+      - condition: state
+        entity_id: input_boolean.pdc_ottimizzazione_fv
+        state: "on"
+      - condition: numeric_state
+        entity_id: sensor.generation_to_grid
+        above: input_number.pdc_fv_soglia_surplus
+      - condition: state
+        entity_id: input_boolean.pdc_boost_massetto_attivo
+        state: "off"
+      - condition: time
+        after: "10:00:00"
+        before: "16:00:00"
+      - condition: numeric_state
+        entity_id: sensor.emmeti_mirai_temperatura_esterna
+        below: 15
+      - condition: template
+        value_template: >
+          {{ states('number.emmeti_mirai_heat_p3_temperatura') | float(99) < 40 }}
+    actions:
+      - action: input_number.set_value
+        target:
+          entity_id: input_number.pdc_massetto_p3_normale
+        data:
+          value: "{{ states('number.emmeti_mirai_heat_p3_temperatura') | float }}"
+      - action: number.set_value
+        target:
+          entity_id: number.emmeti_mirai_heat_p3_temperatura
+        data:
+          value: >
+            {{ [states('number.emmeti_mirai_heat_p3_temperatura') | float
+                + states('input_number.pdc_fv_delta_massetto') | float, 40] | min }}
+      - action: input_boolean.turn_on
+        target:
+          entity_id: input_boolean.pdc_boost_massetto_attivo
+
+  - id: pdc_fv_boost_massetto_off
+    alias: PdC FV - Termina boost massetto
+    description: Ripristina P3 della curva massetto salvato prima del boost.
+    mode: single
+    triggers:
+      - trigger: template
+        value_template: >
+          {{ states('sensor.generation_to_grid') | float(0)
+             < states('input_number.pdc_fv_soglia_surplus') | float(0) / 2 }}
+        for: "00:20:00"
+      - trigger: time
+        at: "17:00:00"
+      - trigger: state
+        entity_id: input_boolean.pdc_ottimizzazione_fv
+        to: "off"
+      - trigger: homeassistant
+        event: start
+    conditions:
+      - condition: state
+        entity_id: input_boolean.pdc_boost_massetto_attivo
+        state: "on"
+      - condition: template
+        value_template: >
+          {{ trigger.platform != 'homeassistant'
+             or now().hour >= 17 or now().hour < 10 }}
+    actions:
+      - action: number.set_value
+        target:
+          entity_id: number.emmeti_mirai_heat_p3_temperatura
+        data:
+          value: "{{ states('input_number.pdc_massetto_p3_normale') | float }}"
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.pdc_boost_massetto_attivo
+
+# ── Energia (per la dashboard e per la dashboard Energia di HA) ─────────────
+sensor:
+  - platform: integration
+    source: sensor.emmeti_mirai_consumo_elettrico_pdc
+    name: PdC Energia elettrica
+    unique_id: pdc_energia_elettrica
+    unit_prefix: k
+    round: 3
+    method: left
+    max_sub_interval:
+      minutes: 5
+  - platform: integration
+    source: sensor.emmeti_mirai_potenza_termica_riscaldamento
+    name: PdC Energia termica riscaldamento
+    unique_id: pdc_energia_termica_riscaldamento
+    unit_prefix: k
+    round: 3
+    method: left
+    max_sub_interval:
+      minutes: 5
+  - platform: integration
+    source: sensor.emmeti_mirai_potenza_termica_raffrescamento
+    name: PdC Energia termica raffrescamento
+    unique_id: pdc_energia_termica_raffrescamento
+    unit_prefix: k
+    round: 3
+    method: left
+    max_sub_interval:
+      minutes: 5
+  - platform: integration
+    source: sensor.emmeti_mirai_consumo_hot_water_acs
+    name: Eco Hot Water Energia elettrica
+    unique_id: eco_hot_water_energia_elettrica
+    unit_prefix: k
+    round: 3
+    method: left
+    max_sub_interval:
+      minutes: 5
+
+# Senza tariffe utility_meter ricava l'entity_id dal "name": chiave e nome
+# sono tenuti uguali (sensor.pdc_energia_elettrica_oggi, ...).
+utility_meter:
+  pdc_energia_elettrica_oggi:
+    name: PdC Energia elettrica oggi
+    source: sensor.pdc_energia_elettrica
+    cycle: daily
+  pdc_energia_elettrica_mese:
+    name: PdC Energia elettrica mese
+    source: sensor.pdc_energia_elettrica
+    cycle: monthly
+  pdc_energia_termica_oggi:
+    name: PdC Energia termica oggi
+    source: sensor.pdc_energia_termica_riscaldamento
+    cycle: daily
+  pdc_energia_termica_mese:
+    name: PdC Energia termica mese
+    source: sensor.pdc_energia_termica_riscaldamento
+    cycle: monthly
+  eco_hot_water_energia_oggi:
+    name: Eco Hot Water Energia oggi
+    source: sensor.eco_hot_water_energia_elettrica
+    cycle: daily
+
+template:
+  - sensor:
+      - name: PdC COP oggi
+        unique_id: pdc_cop_oggi
+        icon: mdi:gauge
+        state_class: measurement
+        state: >
+          {% set el = states('sensor.pdc_energia_elettrica_oggi') | float(0) %}
+          {% set th = states('sensor.pdc_energia_termica_oggi') | float(0) %}
+          {{ (th / el) | round(2) if el > 0.1 else none }}
+      - name: PdC COP mese
+        unique_id: pdc_cop_mese
+        icon: mdi:gauge
+        state_class: measurement
+        state: >
+          {% set el = states('sensor.pdc_energia_elettrica_mese') | float(0) %}
+          {% set th = states('sensor.pdc_energia_termica_mese') | float(0) %}
+          {{ (th / el) | round(2) if el > 0.1 else none }}

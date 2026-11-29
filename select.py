@@ -1,18 +1,16 @@
-"""Select platform for Emmeti Mirai (operating mode)."""
-from __future__ import annotations
+"""Select platform for Emmeti Mirai (configuration choices)."""
 
-import logging
+from __future__ import annotations
 
 from homeassistant.components.select import SelectEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import DOMAIN, REGISTERS_BY_ENTITY_TYPE
 from .coordinator import EmmetiMiraiCoordinator
 from .entity_base import EmmetiMiraiEntity
-
-_LOGGER = logging.getLogger(__name__)
 
 
 async def async_setup_entry(
@@ -20,9 +18,7 @@ async def async_setup_entry(
 ) -> None:
     coordinator: EmmetiMiraiCoordinator = hass.data[DOMAIN][entry.entry_id]
     registers = REGISTERS_BY_ENTITY_TYPE.get("select", [])
-    async_add_entities(
-        EmmetiMiraiSelect(coordinator, entry, reg) for reg in registers
-    )
+    async_add_entities(EmmetiMiraiSelect(coordinator, entry, reg) for reg in registers)
 
 
 class EmmetiMiraiSelect(EmmetiMiraiEntity, SelectEntity):
@@ -34,20 +30,11 @@ class EmmetiMiraiSelect(EmmetiMiraiEntity, SelectEntity):
 
     @property
     def current_option(self) -> str | None:
-        if not self.coordinator.data:
-            return None
-        raw = self.coordinator.data.get(self._key)
-        if raw is None:
-            return None
-        return self._options_map.get(int(raw))
+        raw = self.raw_value
+        return None if raw is None else self._options_map.get(int(raw))
 
     async def async_select_option(self, option: str) -> None:
         raw = self._reverse_map.get(option)
         if raw is None:
-            _LOGGER.error("Unknown option '%s' for %s", option, self._key)
-            return
-        success = await self.hass.async_add_executor_job(
-            self.coordinator.client.write_register, self._key, raw
-        )
-        if success:
-            await self.coordinator.async_request_refresh()
+            raise HomeAssistantError(f"Opzione '{option}' non valida per {self._key}")
+        await self._async_write(raw)

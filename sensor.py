@@ -1,4 +1,5 @@
 """Sensor platform for Emmeti Mirai."""
+
 from __future__ import annotations
 
 from homeassistant.components.sensor import (
@@ -20,9 +21,7 @@ async def async_setup_entry(
 ) -> None:
     coordinator: EmmetiMiraiCoordinator = hass.data[DOMAIN][entry.entry_id]
     registers = REGISTERS_BY_ENTITY_TYPE.get("sensor", [])
-    async_add_entities(
-        EmmetiMiraiSensor(coordinator, entry, reg) for reg in registers
-    )
+    async_add_entities(EmmetiMiraiSensor(coordinator, entry, reg) for reg in registers)
 
 
 class EmmetiMiraiSensor(EmmetiMiraiEntity, SensorEntity):
@@ -35,6 +34,9 @@ class EmmetiMiraiSensor(EmmetiMiraiEntity, SensorEntity):
                 self._attr_device_class = SensorDeviceClass(dc)
             except ValueError:
                 self._attr_device_class = None
+        if dc == "enum":
+            self._attr_options = list(register.get("options", []))
+            self._attr_translation_key = register["key"]
         sc = register.get("state_class")
         if sc:
             try:
@@ -44,4 +46,4 @@ class EmmetiMiraiSensor(EmmetiMiraiEntity, SensorEntity):
 
     @property
     def native_value(self):
-        return self.coordinator.data.get(self._key) if self.coordinator.data else None
+        return self.raw_value
