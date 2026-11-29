@@ -35,6 +35,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - Encoding truncated instead of rounding (e.g. 20.3 °C was written as 20.2 °C).
 - Polling and writes could overlap on the same pymodbus client (now serialised).
+- Block reads are limited to 40 registers: the SMART-MT answers exception 3 to longer
+  reads (65 registers fail, 46 work); a failing block is retried in two halves.
+- Reads and writes reconnect and retry once when the serial server has dropped the
+  socket (it serves one TCP client at a time).
 
 ### Removed
 - `offset_acqua_uscita` / `offset_acqua_entrata` (addresses 8996/8997 are not offsets)

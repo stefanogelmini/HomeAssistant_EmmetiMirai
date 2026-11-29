@@ -39,9 +39,9 @@ def compressor_running(data: dict[str, Any]) -> bool | None:
 
 def operating_state(data: dict[str, Any]) -> str | None:
     """Return one of OPERATING_STATES, or None when there is no data."""
-    if not data:
-        return None
     running = compressor_running(data)
+    if running is None:
+        return None  # live values not read yet
     if running and data.get("uscita_204"):
         return STATE_DHW
     if running and (_num(data, "potenza_termica_raffrescamento") or 0) > 0:

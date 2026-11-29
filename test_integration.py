@@ -149,6 +149,8 @@ check(
     _decode_value([0xA390, 0x0083], "uint32", 1, 0, "little") == 8627088, "little word order decode"
 )
 
+# SMART-MT rejects long reads (exception 3 at 65 registers, 46 verified OK)
+check(MAX_BLOCK_SIZE <= 46, f"MAX_BLOCK_SIZE {MAX_BLOCK_SIZE} > 46 is rejected by the device")
 for poll, blocks in _BLOCKS.items():
     for start, count in blocks:
         check(count <= MAX_BLOCK_SIZE, f"{poll} block {start}+{count} too large")
@@ -248,6 +250,7 @@ for key, want in EXPECTED.items():
         check(got is not None and abs(got - want) < 1e-6, f"replay {key}: got {got}, want {want}")
     else:
         check(got == want, f"replay {key}: got {got!r}, want {want!r}")
+check(compute_derived({})["stato_funzionamento"] is None, "state must be unknown without data")
 missing_keys = {r["key"] for r in MODBUS_REGISTERS} - data.keys()
 check(not missing_keys, f"replay: keys without a value: {sorted(missing_keys)}")
 

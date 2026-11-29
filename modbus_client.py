@@ -17,6 +17,7 @@ import struct
 import threading
 from typing import Any
 
+from pymodbus.exceptions import ModbusException
 from pymodbus.framer import FramerType
 
 from .const import MODBUS_REGISTERS, POLL_FAST, POLL_SLOW, REGISTERS_BY_KEY
@@ -29,7 +30,9 @@ _LOGGER = logging.getLogger(__name__)
 # addresses answer with filler values, not with exceptions).
 # ---------------------------------------------------------------------------
 MAX_BLOCK_GAP = 20  # max address gap to still merge into one block
-MAX_BLOCK_SIZE = 125  # Modbus spec limit per request
+# The SMART-MT answers exception 3 (illegal data value) to long reads: 46 registers
+# work, 65 do not. Keep a margin; a failing block is retried in two halves.
+MAX_BLOCK_SIZE = 40
 
 
 def _build_blocks(registers: list[dict]) -> list[tuple[int, int]]:
@@ -266,19 +269,30 @@ class EmmetiModbusClient:
                 pass
             self._client = None
 
-    def _read_block(self, start: int, count: int) -> list[int] | None:
+    def _read_block(self, start: int, count: int, quiet: bool = False) -> list[int] | None:
+        log = _LOGGER.debug if quiet else _LOGGER.warning
         fn = self._get_client().read_holding_registers
         try:
             result = _call_modbus(fn, start, count, self._slave_id)
         except Exception as exc:  # noqa: BLE001
-            _LOGGER.warning("Block read error at addr=%s count=%s: %s", start, count, exc)
+            log("Block read error at addr=%s count=%s: %s", start, count, exc)
             return None
         if result is None or result.isError():
-            _LOGGER.warning(
-                "Block read returned error at addr=%s count=%s: %s", start, count, result
-            )
+            log("Block read returned error at addr=%s count=%s: %s", start, count, result)
             return None
         return list(result.registers)
+
+    def _read_span(self, start: int, count: int, raw: dict[int, list[int]], depth: int = 0) -> None:
+        """Read a block into ``raw``; on failure retry it split in two halves."""
+        can_split = count > 1 and depth < 2
+        words = self._read_block(start, count, quiet=can_split)
+        if words is not None:
+            raw[start] = words
+            return
+        if can_split:
+            half = count // 2
+            self._read_span(start, half, raw, depth + 1)
+            self._read_span(start + half, count - half, raw, depth + 1)
 
     def _read_individual(self, poll: str) -> dict[str, Any]:
         """Read non-holding registers (coil, discrete, input) of a polling set."""
@@ -316,18 +330,20 @@ class EmmetiModbusClient:
     def read(self, poll: str) -> dict[str, Any]:
         """Read one polling set ("fast" or "slow") and return key -> value."""
         with self._lock:
-            if not self._ensure_connected():
-                raise ConnectionError(f"Cannot connect to {self._host}:{self._port}")
             blocks = _BLOCKS[poll]
             raw: dict[int, list[int]] = {}
-            for start, count in blocks:
-                words = self._read_block(start, count)
-                if words is not None:
-                    raw[start] = words
-            if blocks and not raw:
-                # Nothing answered: drop the socket so the next poll reconnects.
+            for attempt in (1, 2):
+                if not self._ensure_connected():
+                    raise ConnectionError(f"Cannot connect to {self._host}:{self._port}")
+                for start, count in blocks:
+                    self._read_span(start, count, raw)
+                if raw or not blocks:
+                    break
+                # Nothing answered: the serial server may have dropped our socket
+                # (it keeps one client at a time). Reconnect and retry once.
                 self._close_unlocked()
-                raise ConnectionError(f"No answer from {self._host}:{self._port} ({poll})")
+                if attempt == 2:
+                    raise ConnectionError(f"No answer from {self._host}:{self._port} ({poll})")
             data = decode_blocks(raw)
             data.update(self._read_individual(poll))
         _LOGGER.debug("read(%s): %d values", poll, len(data))
@@ -347,6 +363,20 @@ class EmmetiModbusClient:
                 return None
             words = self._read_block(reg["register"], _word_count(reg["data_type"]))
         return None if words is None else _decode_register(reg, words)
+
+    def _write_words(self, address: int, words: list[int]):
+        """Send one write request (caller holds the lock). Raises on socket errors."""
+        if not self._ensure_connected():
+            raise ConnectionError(f"Cannot connect to {self._host}:{self._port}")
+        c = self._get_client()
+        fn = c.write_register if len(words) == 1 else c.write_registers
+        val = words[0] if len(words) == 1 else words
+        for kw in [{"slave": self._slave_id}, {"device_id": self._slave_id}, {}]:
+            try:
+                return fn(address, val, **kw)
+            except TypeError:
+                continue
+        return None
 
     def write_register(self, key: str, value: Any, current: dict[str, Any] | None = None) -> Any:
         """Validate, write and read back one register.
@@ -370,18 +400,17 @@ class EmmetiModbusClient:
         )
         address = reg["register"]
         with self._lock:
-            if not self._ensure_connected():
-                raise ConnectionError(f"Cannot connect to {self._host}:{self._port}")
-            c = self._get_client()
-            fn = c.write_register if len(words) == 1 else c.write_registers
-            val = words[0] if len(words) == 1 else words
-            result = None
-            for kw in [{"slave": self._slave_id}, {"device_id": self._slave_id}, {}]:
+            for attempt in (1, 2):
                 try:
-                    result = fn(address, val, **kw)
+                    result = self._write_words(address, words)
                     break
-                except TypeError:
-                    continue
+                except (OSError, ConnectionError, ModbusException) as exc:
+                    # Stale socket (e.g. the serial server accepted another client):
+                    # reconnect and retry once.
+                    self._close_unlocked()
+                    if attempt == 2:
+                        raise OSError(f"Write of {key}={value} at {address} failed: {exc}") from exc
+                    _LOGGER.debug("Write of %s failed (%s), reconnecting", key, exc)
             if result is None or result.isError():
                 raise OSError(f"Write of {key}={value} at {address} failed: {result}")
         readback = self.read_key(key)

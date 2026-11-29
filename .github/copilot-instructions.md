@@ -41,6 +41,7 @@ python -m build
 
 - **Stdlib shadowing:** `time.py` and `select.py` are HA platform names that shadow the stdlib if Python runs with the repo root as cwd or script dir.
 - **Gateway:** it speaks RTU framing, not Modbus-TCP MBAP.
+- **Gateway limits:** it serves one TCP client at a time, and the SMART-MT rejects reads longer than ~46 registers (`MAX_BLOCK_SIZE = 40`).
 - **Entity IDs come from names.** The `ha_config/` dashboard and package depend on them, and YAML `utility_meter` without tariffs uses `name`, not the key.
 - **HACS:** `hacs.json` has `content_in_root: true`.
 - **Wiki:** `HomeAssistant_EmmetiMirai.wiki` is a git submodule.

@@ -42,7 +42,7 @@ Data flows one way: **`const.MODBUS_REGISTERS` → `modbus_client` → `coordina
   - `MODBUS_REGISTERS` is a list of dicts built by helpers (`_temp`, `_set_temp`, `_set_num`, `_time`, `_binary`, `_alarm`, `_select`, `_switch`, `_derived`), plus the lookups `REGISTERS_BY_KEY` and `REGISTERS_BY_ENTITY_TYPE`.
   - Platforms never declare their own register lists; adding an entity means adding an entry here.
 - **`modbus_client.py`** wraps a synchronous pymodbus client in `EmmetiModbusClient`, with a `threading.Lock` around every bus access.
-  - Registers are split by `poll` into **fast** (live values) and **slow** (parameters). Each set is read in merged blocks built by `_build_blocks` (`MAX_BLOCK_GAP=20`, `MAX_BLOCK_SIZE=125`).
+  - Registers are split by `poll` into **fast** (live values) and **slow** (parameters). Each set is read in merged blocks built by `_build_blocks` (`MAX_BLOCK_GAP=20`, `MAX_BLOCK_SIZE=40`). A failing block is retried split in two halves.
   - It also owns the decode/encode helpers (`word_order` for 32-bit values; encode **rounds**), `decode_blocks`, `resolve_bounds` and `validate_write` (range plus `min_key`/`max_key`), and `_call_modbus`. `_call_modbus` tries the `slave` / `device_id` keyword variants across pymodbus versions; keep it when adding calls.
   - `write_register` skips writes when the value does not change, which spares the SMART-MT EEPROM, and reads the value back.
 - **`coordinator.py`** reads the fast set on every poll and the slow set every `slow_interval` (option, default 600 s). It merges both and adds `derived.compute_derived()`. `async_write()` validates, writes, then publishes the read-back value with `async_set_updated_data`, without a full refresh.
@@ -69,7 +69,9 @@ Data flows one way: **`const.MODBUS_REGISTERS` → `modbus_client` → `coordina
 ## Known traps
 
 - **Module names shadow the stdlib.** The root is the package and contains `time.py` and `select.py`, both required HA platform names. Any Python started with the repo root as working directory or script directory gets them instead of the stdlib (`import select` breaks asyncio). Run scripts, tests and tools from elsewhere.
-- **Gateway framing.** It is **RTU over TCP**: plain Modbus-TCP (MBAP) requests time out. It also prepends ~6 garbage bytes to replies, which pymodbus' RTU framer tolerates. The same RS-485 bus also has an SDM120 meter at slave 2.
+- **Gateway framing.** It is **RTU over TCP**: plain Modbus-TCP (MBAP) requests time out. It also prepends ~6 garbage bytes to replies, which pymodbus' RTU framer tolerates.
+- **SMART-MT read limit.** It answers Modbus exception 3 to reads longer than ~46 registers (65 fail). Keep `MAX_BLOCK_SIZE` ≤ 40; the test enforces ≤ 46.
+- **One TCP client at a time.** The serial server serves a single TCP client: a second connection (a diagnostic script, the Emmeti app) silently kills HA's socket. The client reconnects and retries once, but avoid direct reads while testing HA writes. The same RS-485 bus also has an SDM120 meter at slave 2.
 - **`ha_config/` entity IDs.**
   - Entity IDs come from names. Integration entities are `<domain>.emmeti_mirai_<slugify(name)>`. YAML `utility_meter` entities without tariffs take their ID from `name`, not from the key, so the package keeps key and name identical.
   - Check every reference in the dashboard and the package against `const.py` (HA's `slugify`) after renaming anything.

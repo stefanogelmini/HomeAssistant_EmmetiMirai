@@ -10,5 +10,5 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **HA config share.** The HA config folder is mounted as `Z:` (`\\192.168.1.163\config`).
   - Deploy = copy the integration files to `Z:\custom_components\emmeti_mirai\` and `ha_config/*` to `Z:\dashboards\` / `Z:\packages\`, then restart HA.
   - Back up outside `custom_components` first: a second folder with the same `manifest.json` domain would load twice.
-- **Talking to the gateway.** The Modbus gateway (192.168.1.200:502) can be read directly with RTU frames (with CRC; strip the ~6-byte prefix from replies), and it answers while HA is polling. Only read. Don't write to the device or change HA config unless asked.
+- **Talking to the gateway.** The Modbus gateway (192.168.1.200:502) can be read directly with RTU frames (with CRC; strip the ~6-byte prefix from replies), and it answers while HA is polling. It serves one TCP client at a time, though, so a direct read drops HA's socket for one poll. Only read, and never while testing an HA write. Don't write to the device or change HA config unless asked.
 - **Shell.** The shell is Windows (PowerShell primary, Git Bash available); the repo is at `H:\Emmeti_Mirai`. The Bash tool resets cwd to the repo root, so always `cd` elsewhere (e.g. the scratchpad) before running Python.
