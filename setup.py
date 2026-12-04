@@ -6,7 +6,7 @@ with open("README.md", "r", encoding="utf-8") as fh:
 
 setup(
     name="emmeti-mirai-ha",
-    version="1.2.0",
+    version="1.2.1",
     author="Stefano Gelmini",
     author_email="stefanogelmini@gmail.com",
     description="Emmeti Mirai Home Assistant Integration - Modbus TCP support",
