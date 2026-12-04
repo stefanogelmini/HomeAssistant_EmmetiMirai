@@ -340,6 +340,7 @@ custom_components/emmeti_mirai/
 ├── ha_config/           # Dashboard e package da copiare in <config>/
 ├── template_manager.py  # Profili setpoint orari (non ancora collegato all'integrazione)
 ├── hourly_setpoints.py  # HourlySetpoints (non ancora collegato all'integrazione)
+├── brand/               # Logo e icona Emmeti (mostrati da Home Assistant ≥ 2026.3)
 ├── manifest.json        # Metadati integrazione
 ├── strings.json         # Stringhe UI (en)
 └── translations/
@@ -358,3 +359,5 @@ custom_components/emmeti_mirai/
 ## Licenza
 
 MIT
+
+Il logo Emmeti in `brand/` è un marchio di Emmeti, non è coperto dalla licenza MIT e serve solo a identificare il prodotto. Questa integrazione non è un prodotto ufficiale Emmeti.

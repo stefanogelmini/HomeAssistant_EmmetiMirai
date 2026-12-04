@@ -8,6 +8,7 @@ Shared rules for AI coding agents (Claude Code, Codex, GitHub Copilot) working i
 - The integration source lives **flat in the repository root**; in a Home Assistant install it is deployed as `<config>/custom_components/emmeti_mirai/`.
 - `ha_config/` holds files for the HA config folder, not part of the integration: `dashboards/emmeti_mirai.yaml` (YAML dashboard, core cards only), `dashboards/emmeti_mirai_tablet.yaml` (wall-tablet dashboard, 1340×800, needs the HACS cards `button-card`, `apexcharts-card`, `gauge-card-pro`) and `packages/emmeti_mirai.yaml` (PV optimisation automations, kWh meters, COP).
 - The register map comes from the Emmeti manual **99002534C**, chapter 7.2 "Lista parametri" (`Manuali/`, not committed). Where its "Address" column is wrong, the live device decides (`# errata` in `const.py`).
+- `brand/` holds the Emmeti logo and icon (`icon.png`, `logo.png`, `dark_logo.png`, `@2x` logos), derived from `https://emmeti.com/assets/img/logo-black.png` with a transparent background. HA ≥ 2026.3 serves them from the deployed integration folder, so deploy `brand/` too; the file names are fixed by HA.
 - Metadata: `manifest.json` (HA), `hacs.json` (HACS), `pyproject.toml` + `setup.py` (packaging).
 
 ## Commands
