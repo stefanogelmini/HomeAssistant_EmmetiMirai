@@ -29,9 +29,11 @@ Include una **dashboard** pronta e un **pacchetto di ottimizzazione fotovoltaico
 3. Vai in **Impostazioni → Dispositivi e servizi → Aggiungi integrazione**
 4. Cerca **"Emmeti Mirai"**
 
-### HACS (repository personalizzato)
+### Marketplace di Home Assistant o HACS (repository personalizzato)
 
-1. In HACS → menu ⋮ → **Repository personalizzati**
+Nelle versioni di Home Assistant che hanno il **Marketplace** (ha sostituito HACS) la procedura è la stessa: si aggiunge il repository personalizzato e gli aggiornamenti arrivano dalle release GitHub.
+
+1. Nel Marketplace (o in HACS) → menu ⋮ → **Repository personalizzati**
 2. Aggiungi `https://github.com/stefanogelmini/HomeAssistant_EmmetiMirai`, categoria **Integrazione**
 3. Installa **Emmeti Mirai** e riavvia Home Assistant
 
