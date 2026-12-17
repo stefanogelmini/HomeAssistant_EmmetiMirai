@@ -19,8 +19,16 @@ from .const import (
     DOMAIN,
     MODBUS_REGISTERS,
 )
-from .coordinator import EmmetiMiraiCoordinator
+from .coordinator import EmmetiMiraiCoordinator, SDM120Coordinator
 from .modbus_client import EmmetiModbusClient
+from .sdm120 import (
+    CONF_SDM120_ENABLED,
+    CONF_SDM120_SCAN_INTERVAL,
+    CONF_SDM120_SLAVE_ID,
+    DEFAULT_SDM120_SCAN_INTERVAL,
+    DEFAULT_SDM120_SLAVE_ID,
+    SDM120_REGISTERS,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -45,6 +53,8 @@ def _remove_stale_entities(hass: HomeAssistant, entry: ConfigEntry) -> None:
     platform (e.g. sensor -> binary_sensor in 1.1.0).
     """
     expected = {(reg["entity_type"], f"{entry.entry_id}_{reg['key']}") for reg in MODBUS_REGISTERS}
+    if _option(entry, CONF_SDM120_ENABLED, False):
+        expected |= {("sensor", f"{entry.entry_id}_sdm120_{reg['key']}") for reg in SDM120_REGISTERS}
     registry = er.async_get(hass)
     for ent in er.async_entries_for_config_entry(registry, entry.entry_id):
         if (ent.domain, ent.unique_id) not in expected:
@@ -68,6 +78,19 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         await coordinator.async_config_entry_first_refresh()
     except Exception as err:  # noqa: BLE001
         _LOGGER.warning("First refresh failed: %s", err)
+    coordinator.sdm120 = None
+    if _option(entry, CONF_SDM120_ENABLED, False):
+        sdm120 = SDM120Coordinator(
+            hass,
+            client,
+            _option(entry, CONF_SDM120_SLAVE_ID, DEFAULT_SDM120_SLAVE_ID),
+            _option(entry, CONF_SDM120_SCAN_INTERVAL, DEFAULT_SDM120_SCAN_INTERVAL),
+        )
+        try:
+            await sdm120.async_config_entry_first_refresh()
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.warning("SDM120 first refresh failed: %s", err)
+        coordinator.sdm120 = sdm120
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
     _remove_stale_entities(hass, entry)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)

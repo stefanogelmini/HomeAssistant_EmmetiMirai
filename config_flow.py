@@ -21,6 +21,13 @@ from .const import (
     DEFAULT_SLOW_INTERVAL,
     DOMAIN,
 )
+from .sdm120 import (
+    CONF_SDM120_ENABLED,
+    CONF_SDM120_SCAN_INTERVAL,
+    CONF_SDM120_SLAVE_ID,
+    DEFAULT_SDM120_SCAN_INTERVAL,
+    DEFAULT_SDM120_SLAVE_ID,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -95,8 +102,14 @@ class EmmetiMiraiOptionsFlow(OptionsFlow):
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Manage the options."""
+        errors: dict[str, str] = {}
         if user_input is not None:
-            return self.async_create_entry(title="", data=user_input)
+            if user_input.get(CONF_SDM120_ENABLED) and user_input.get(
+                CONF_SDM120_SLAVE_ID
+            ) == user_input.get(CONF_SLAVE_ID):
+                errors[CONF_SDM120_SLAVE_ID] = "same_slave_id"
+            else:
+                return self.async_create_entry(title="", data=user_input)
 
         current = self.config_entry.options or self.config_entry.data
 
@@ -114,7 +127,21 @@ class EmmetiMiraiOptionsFlow(OptionsFlow):
                     CONF_SLAVE_ID,
                     default=int(current.get(CONF_SLAVE_ID, DEFAULT_SLAVE_ID)),
                 ): vol.All(vol.Coerce(int), vol.Range(min=1, max=247)),
+                vol.Required(
+                    CONF_SDM120_ENABLED,
+                    default=bool(current.get(CONF_SDM120_ENABLED, False)),
+                ): bool,
+                vol.Required(
+                    CONF_SDM120_SLAVE_ID,
+                    default=int(current.get(CONF_SDM120_SLAVE_ID, DEFAULT_SDM120_SLAVE_ID)),
+                ): vol.All(vol.Coerce(int), vol.Range(min=1, max=247)),
+                vol.Required(
+                    CONF_SDM120_SCAN_INTERVAL,
+                    default=int(
+                        current.get(CONF_SDM120_SCAN_INTERVAL, DEFAULT_SDM120_SCAN_INTERVAL)
+                    ),
+                ): vol.All(vol.Coerce(int), vol.Range(min=2, max=3600)),
             }
         )
 
-        return self.async_show_form(step_id="init", data_schema=schema)
+        return self.async_show_form(step_id="init", data_schema=schema, errors=errors)

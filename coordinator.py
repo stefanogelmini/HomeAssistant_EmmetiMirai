@@ -14,9 +14,52 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 
 from .const import DOMAIN, POLL_FAST, POLL_SLOW
 from .derived import compute_derived
-from .modbus_client import EmmetiModbusClient
+from .modbus_client import EmmetiModbusClient, _decode_value
+from .sdm120 import SDM120_BLOCKS, decode_sdm120
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def _decode_float(words: list[int]) -> float:
+    return _decode_value(words, "float32", 1, 0)
+
+
+class SDM120Coordinator(DataUpdateCoordinator[dict[str, Any]]):
+    """Polls the optional SDM120 meter through the heat pump's Modbus client.
+
+    A separate coordinator, so the meter has its own (faster) interval and a
+    meter fault never marks the heat pump entities unavailable.
+    """
+
+    config_entry: ConfigEntry  # type: ignore[assignment]
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        client: EmmetiModbusClient,
+        slave_id: int,
+        scan_interval: int,
+    ) -> None:
+        super().__init__(
+            hass,
+            _LOGGER,
+            name=f"{DOMAIN}_sdm120",
+            update_interval=timedelta(seconds=scan_interval),
+        )
+        self.client = client
+        self.slave_id = slave_id
+
+    def _read(self) -> dict[str, Any]:
+        raw = self.client.read_input_blocks(self.slave_id, SDM120_BLOCKS)
+        return decode_sdm120(raw, _decode_float)
+
+    async def _async_update_data(self) -> dict[str, Any]:
+        try:
+            return await self.hass.async_add_executor_job(self._read)
+        except ConnectionError as exc:
+            raise UpdateFailed(f"SDM120: {exc}") from exc
+        except Exception as exc:  # pylint: disable=broad-except
+            raise UpdateFailed(f"SDM120 unexpected error: {exc}") from exc
 
 
 class EmmetiMiraiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
@@ -42,6 +85,7 @@ class EmmetiMiraiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             update_interval=timedelta(seconds=scan_interval),
         )
         self.client = client
+        self.sdm120: SDM120Coordinator | None = None  # set in __init__.py when enabled
         self._slow_interval = slow_interval
         self._slow_data: dict[str, Any] = {}
         self._last_slow: float | None = None

@@ -27,6 +27,7 @@ python -m build
 - **Data path:** `const.MODBUS_REGISTERS` (dicts built by helpers) → `modbus_client.EmmetiModbusClient` (locked bus, fast/slow block reads, rounding codec, `validate_write`, unchanged-value write skip, read-back) → `coordinator.EmmetiMiraiCoordinator` (fast every scan interval, slow every `slow_interval`, `derived.compute_derived`, `async_write`).
 - **Platforms:** `sensor`, `binary_sensor`, `number` (dynamic bounds), `select`, `switch` and `time` (minutes after midnight), all built from `REGISTERS_BY_ENTITY_TYPE` and sharing `entity_base.EmmetiMiraiEntity` (unique ID `{entry_id}_{key}`, category, enabled default).
 - **`__init__.py`** removes stale registry entries.
+- **Optional SDM120 meter** (`sdm120.py`, options `sdm120_enabled`/`sdm120_slave_id`/`sdm120_scan_interval`): same bus, slave 2 by default, read by `coordinator.SDM120Coordinator` through the **same** client (`read_input_blocks`) every 10 s. Separate device "SDM120", unique ID `{entry_id}_sdm120_{key}`, entity IDs `sensor.sdm120_<key>`.
 
 ## Rules
 
@@ -42,7 +43,7 @@ python -m build
 
 - **Stdlib shadowing:** `time.py` and `select.py` are HA platform names that shadow the stdlib if Python runs with the repo root as cwd or script dir.
 - **Gateway:** it speaks RTU framing, not Modbus-TCP MBAP.
-- **Gateway limits:** it serves one TCP client at a time, and the SMART-MT rejects reads longer than ~46 registers (`MAX_BLOCK_SIZE = 40`).
+- **Gateway limits:** it serves one TCP client at a time (so other devices on the bus, like the SDM120, must be read by this integration, never by HA's `modbus:`), and the SMART-MT rejects reads longer than ~46 registers (`MAX_BLOCK_SIZE = 40`).
 - **Entity IDs come from names.** The `ha_config/` dashboard and package depend on them, and YAML `utility_meter` without tariffs uses `name`, not the key.
 - **HACS:** `hacs.json` has `content_in_root: true`.
 - **Wiki:** `HomeAssistant_EmmetiMirai.wiki` is a git submodule.

@@ -27,9 +27,15 @@
         "data": {
           "slave_id": "Slave ID (unit address)",
           "scan_interval": "Poll interval (seconds)",
-          "slow_interval": "Parameter read interval (seconds)"
+          "slow_interval": "Parameter read interval (seconds)",
+          "sdm120_enabled": "Also read an Eastron SDM120 meter on the same RS-485 bus",
+          "sdm120_slave_id": "SDM120 slave ID",
+          "sdm120_scan_interval": "SDM120 poll interval (seconds)"
         }
       }
+    },
+    "error": {
+      "same_slave_id": "The SDM120 slave ID must differ from the heat pump's."
     }
   },
   "entity": {

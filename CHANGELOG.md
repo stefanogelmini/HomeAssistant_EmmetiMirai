@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.0] - 2026-12-17
+
+### Added
+- Optional Eastron SDM120 meter on the same RS-485 bus (options: enable, slave ID,
+  poll interval, default slave 2 every 10 s). It is read through the integration's own
+  Modbus client, because the serial server serves one TCP client at a time and HA's
+  `modbus:` integration on the same gateway made the heat pump drop out ("Broken pipe").
+  New device "SDM120" with voltage, current, power, power factor, frequency and energy
+  (import, export, total); entity_ids `sensor.sdm120_*` match the former `modbus:` YAML.
+
 ## [1.2.1] - 2026-12-04
 
 ### Added

@@ -27,9 +27,15 @@
         "data": {
           "slave_id": "Slave ID (indirizzo unità)",
           "scan_interval": "Intervallo di polling (secondi)",
-          "slow_interval": "Intervallo lettura parametri (secondi)"
+          "slow_interval": "Intervallo lettura parametri (secondi)",
+          "sdm120_enabled": "Leggi anche un contatore Eastron SDM120 sullo stesso bus RS-485",
+          "sdm120_slave_id": "Slave ID dell'SDM120",
+          "sdm120_scan_interval": "Intervallo di polling SDM120 (secondi)"
         }
       }
+    },
+    "error": {
+      "same_slave_id": "Lo slave ID dell'SDM120 deve essere diverso da quello della pompa di calore."
     }
   },
   "entity": {

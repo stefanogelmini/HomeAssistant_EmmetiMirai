@@ -349,6 +349,41 @@ class EmmetiModbusClient:
         _LOGGER.debug("read(%s): %d values", poll, len(data))
         return data
 
+    def read_input_blocks(
+        self, slave_id: int, blocks: list[tuple[int, int]]
+    ) -> dict[int, list[int]]:
+        """Read input registers of another device on the same bus (e.g. SDM120).
+
+        Uses the same socket and lock as the heat pump polling: the serial
+        server serves a single TCP client, so every device on the bus must go
+        through this client. Returns {start_address: words} of the blocks that
+        answered; raises ConnectionError when none did.
+        """
+        with self._lock:
+            for attempt in (1, 2):
+                if not self._ensure_connected():
+                    raise ConnectionError(f"Cannot connect to {self._host}:{self._port}")
+                fn = self._get_client().read_input_registers
+                raw: dict[int, list[int]] = {}
+                for start, count in blocks:
+                    try:
+                        result = _call_modbus(fn, start, count, slave_id)
+                    except Exception as exc:  # noqa: BLE001
+                        _LOGGER.debug("Slave %s read error at %s+%s: %s", slave_id, start, count, exc)
+                        continue
+                    if result is None or result.isError():
+                        _LOGGER.debug("Slave %s read error at %s+%s: %s", slave_id, start, count, result)
+                        continue
+                    raw[start] = list(result.registers)
+                if raw or not blocks:
+                    return raw
+                self._close_unlocked()
+                if attempt == 2:
+                    raise ConnectionError(
+                        f"No answer from slave {slave_id} at {self._host}:{self._port}"
+                    )
+        return {}
+
     def read_all(self) -> dict[str, Any]:
         """Read both polling sets (used by the standalone smoke test)."""
         data = self.read(POLL_FAST)

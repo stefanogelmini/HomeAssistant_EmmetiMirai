@@ -274,6 +274,33 @@ for key, value, should_pass in [
     check(passed == should_pass, f"validate_write({key}, {value}) -> {passed}, want {should_pass}")
 finish_section(f"Snapshot replay: {len(EXPECTED)} values, derived values and write rules")
 
+# ── 4b. SDM120 meter (optional, same bus) ────────────────────────────────────
+import struct  # noqa: E402
+
+from emmeti_mirai.sdm120 import SDM120_BLOCKS, SDM120_REGISTERS, decode_sdm120  # noqa: E402
+
+check(
+    SDM120_BLOCKS == [(0, 2), (6, 2), (12, 2), (30, 2), (70, 6), (342, 2)],
+    f"SDM120 blocks {SDM120_BLOCKS}",
+)
+check(
+    len({r["key"] for r in SDM120_REGISTERS}) == len(SDM120_REGISTERS), "SDM120 duplicate keys"
+)
+_sdm_values = {0: 232.62, 6: 16.11, 12: -1234.5, 30: 0.99, 70: 50.0, 72: 56078.5, 74: 14160.33, 342: 70238.83}
+_sdm_raw: dict[int, list[int]] = {}
+for _start, _count in SDM120_BLOCKS:
+    _words: list[int] = []
+    for _a in range(_start, _start + _count, 2):
+        _words += list(struct.unpack(">HH", struct.pack(">f", _sdm_values[_a])))
+    _sdm_raw[_start] = _words
+_sdm = decode_sdm120(_sdm_raw, lambda w: _decode_value(w, "float32", 1, 0))
+for _reg in SDM120_REGISTERS:
+    _want = _sdm_values[_reg["register"]]
+    _got = _sdm.get(_reg["key"])
+    check(_got is not None and abs(_got - _want) < 0.01, f"SDM120 {_reg['key']}: {_got} != {_want}")
+check(decode_sdm120({}, lambda w: 0.0) == {}, "SDM120 with no answer must give no values")
+finish_section(f"SDM120: {len(SDM120_REGISTERS)} values in {len(SDM120_BLOCKS)} requests")
+
 # ── 5. Live device test (optional, read-only) ────────────────────────────────
 parser = argparse.ArgumentParser(description="Emmeti Mirai smoke test")
 parser.add_argument("--host", default=None)

@@ -54,6 +54,18 @@ L'integrazione testa la connessione prima di salvare. In caso di errore viene mo
 
 Nelle **opzioni** si può cambiare anche l'**intervallo di lettura dei parametri** (60–3600 s, default `600`): i parametri di configurazione cambiano di rado e leggerli meno spesso alleggerisce il bus RS-485 a 9600 baud.
 
+### Contatore SDM120 sullo stesso bus (opzionale)
+
+Il serial server Modbus serve **un solo client TCP alla volta**: un secondo client verso lo stesso gateway (per esempio l'integrazione `modbus:` di HA per un contatore sullo stesso bus RS-485) toglie il socket all'integrazione e la pompa di calore va "non disponibile" a intermittenza. Per questo un contatore **Eastron SDM120** sullo stesso bus si legge da qui, con la stessa connessione:
+
+| Opzione | Descrizione | Default |
+|---|---|---|
+| **Leggi anche un contatore SDM120** | Attiva il dispositivo "SDM120" | spento |
+| **Slave ID dell'SDM120** | Indirizzo sul bus, diverso da quello della PdC | `2` |
+| **Intervallo di polling SDM120** | Secondi (2–3600) | `10` |
+
+Crea il dispositivo **SDM120** con `sensor.sdm120_voltage`, `_current`, `_power`, `_cosphi`, `_frequency`, `_import_kwh`, `_export_kwh`, `_energy` (input register float32: 0, 6, 12, 30, 70, 72, 74, 342). Ha un coordinator suo: se il contatore non risponde, le entità della PdC restano disponibili. Se prima lo leggevi con `modbus:`, togli quella configurazione e riavvia **prima** di attivare l'opzione, così gli entity_id e lo storico restano gli stessi.
+
 ---
 
 ## Dashboard e ottimizzazione fotovoltaico
@@ -330,6 +342,7 @@ custom_components/emmeti_mirai/
 ├── derived.py           # Valori calcolati (stato, compressore, allarme, ΔT)
 ├── entity_base.py       # Classe base condivisa
 ├── modbus_client.py     # Client Modbus RTU-over-TCP (pymodbus), blocchi, validazione scritture
+├── sdm120.py            # Contatore SDM120 opzionale sullo stesso bus (registri e decodifica)
 ├── sensor.py            # Piattaforma sensor
 ├── binary_sensor.py     # Piattaforma binary_sensor
 ├── number.py            # Piattaforma number
